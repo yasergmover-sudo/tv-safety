@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.TvSafety.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/tv_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.TvSafety</item>
+    </style>
+    <style name="Theme.TvSafety" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/tv_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

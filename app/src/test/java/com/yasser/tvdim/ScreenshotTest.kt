@@ -1,0 +1,31 @@
+package com.yasser.tvdim
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import org.junit.Rule
+import org.junit.Test
+
+class ScreenshotTest {
+    @get:Rule val paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        theme = "android:Theme.Material.NoActionBar",
+    )
+
+    private fun ui(mode: Mode, state: UiState, panel: Boolean = false): View {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(mode); s.render(state, animate = false)
+        if (panel) s.onSettingsToggle()
+        return s.root
+    }
+    @Test fun safe() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 85, true, null, 0.2f)))
+    @Test fun dim() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0.5f, false, 38, true, "طفل (87%)", 0.7f)))
+    @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 22, true, "طفل (91%)", 1f)))
+    @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
+}

@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
@@ -32,10 +33,7 @@ import java.util.concurrent.Executors
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var video: VideoView
-    private lateinit var dimView: View
-    private lateinit var offView: TextView
-    private lateinit var info: TextView
-    private lateinit var controls: LinearLayout
+    private lateinit var ui: ScreenUi
     private val controller = ProximityController()
     private val executor = Executors.newSingleThreadExecutor()
     private val detector by lazy {
@@ -49,73 +47,43 @@ class MainActivity : AppCompatActivity() {
     private var classifier: AgeClassifier? = null
     private var classifierError: String? = null
     @Volatile private var mode = Mode.ALL
-    private lateinit var btnAll: Button
-    private lateinit var btnChild: Button
     private var videoWasPlaying = true
-    private var debug = true
-
-    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+    private val hideRunnable = Runnable { ui.showControls(false) }
+    private var lastOff = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
         controller.sensitivity = prefs.getFloat("sens", 1f)
-
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        video = VideoView(this)
-        root.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        dimView = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
-        root.addView(dimView, FrameLayout.LayoutParams(-1, -1))
-        offView = TextView(this).apply {
-            text = "الشاشة اتقفلت\nابعد عن الشاشة وهترجع تشتغل"
-            setTextColor(Color.WHITE); textSize = 28f; gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK); visibility = View.GONE
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        root.addView(offView, FrameLayout.LayoutParams(-1, -1))
-
-        info = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 14f; setBackgroundColor(0x88000000.toInt())
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-        }
-        root.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
-
-        controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xAA000000.toInt()); setPadding(dp(8), dp(4), dp(8), dp(4))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        fun btn(t: String, a: () -> Unit) = Button(this).apply { text = t; setOnClickListener { a() } }
         mode = if (prefs.getString("mode", "all") == "child") Mode.CHILD_ONLY else Mode.ALL
-        btnChild = btn("للأطفال فقط") { setMode(Mode.CHILD_ONLY) }
-        btnAll = btn("للجميع") { setMode(Mode.ALL) }
-        controls.addView(btnChild); controls.addView(btnAll)
-        refreshModeButtons()
-        controls.addView(btn("فيديو تجريبي") { playUri(demoUri()) })
-        controls.addView(btn("اختار فيديو من التابلت") {
+
+        video = VideoView(this)
+        ui = ScreenUi(this, video)
+        ui.setMode(mode)
+        ui.onModeSelected { setMode(it); pokeControls() }
+        ui.onGear { ui.onSettingsToggle(); pokeControls(30000) }
+        ui.onHide { ui.showControls(false) }
+        ui.onDemo { playUri(demoUri()) }
+        ui.onPick {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "video/*" }, 7)
-        })
-        controls.addView(TextView(this).apply { text = "  الحساسية "; setTextColor(Color.WHITE) })
-        val seek = SeekBar(this).apply {
-            max = 100; progress = ((controller.sensitivity - 0.6f) / 1.0f * 100).toInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) {
-                    controller.sensitivity = ProximityController.clampSensitivity(0.6f + p / 100f)
-                    prefs.edit().putFloat("sens", controller.sensitivity).apply()
-                }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
-            })
         }
-        controls.addView(seek, LinearLayout.LayoutParams(dp(180), -2))
-        controls.addView(btn("إخفاء") { controls.visibility = View.GONE })
-        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-        // tap on the video (when dim controls are hidden) brings the bar back
-        video.setOnClickListener { controls.visibility = View.VISIBLE }
-        root.setOnClickListener { controls.visibility = View.VISIBLE }
-        setContentView(root)
+        ui.onTapBackground { pokeControls() }
+        ui.seek.progress = ((controller.sensitivity - 0.6f) / 1.0f * 100).toInt()
+        ui.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) {
+                controller.sensitivity = ProximityController.clampSensitivity(0.6f + p / 100f)
+                prefs.edit().putFloat("sens", controller.sensitivity).apply()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) { handler.removeCallbacks(hideRunnable) }
+            override fun onStopTrackingTouch(sb: SeekBar) { pokeControls(30000) }
+        })
+        setContentView(ui.root)
+        ui.render(UiState(), animate = false)
+        pokeControls()
 
         video.setOnPreparedListener { it.isLooping = true }
         val saved = prefs.getString("uri", null)
@@ -126,18 +94,16 @@ class MainActivity : AppCompatActivity() {
         else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
     }
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private fun pokeControls(ms: Long = 6000) {
+        ui.showControls(true); handler.removeCallbacks(hideRunnable); handler.postDelayed(hideRunnable, ms)
+    }
+
     private fun setMode(m: Mode) {
         mode = m
         getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putString("mode", if (m == Mode.CHILD_ONLY) "child" else "all").apply()
-        controller.reset(); tracker.clear(); refreshModeButtons()
-        if (m == Mode.CHILD_ONLY) ensureClassifier()
-    }
-
-    private fun refreshModeButtons() {
-        btnChild.alpha = if (mode == Mode.CHILD_ONLY) 1f else 0.45f
-        btnAll.alpha = if (mode == Mode.ALL) 1f else 0.45f
-        btnChild.setTypeface(null, if (mode == Mode.CHILD_ONLY) Typeface.BOLD else Typeface.NORMAL)
-        btnAll.setTypeface(null, if (mode == Mode.ALL) Typeface.BOLD else Typeface.NORMAL)
+        controller.reset(); tracker.clear(); ui.setMode(m)
+        if (m == Mode.CHILD_ONLY) executor.execute { ensureClassifier() }
     }
 
     @Synchronized private fun ensureClassifier(): AgeClassifier? {
@@ -167,7 +133,7 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(rc, p, r)
         if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) startCamera()
-        else info.text = "محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه"
+        else ui.showNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
     }
 
     private fun startCamera() {
@@ -181,7 +147,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-            } catch (e: Exception) { info.text = "الكاميرا الأمامية مش شغالة: ${e.message}" }
+            } catch (e: Exception) { ui.showNotice("الكاميرا الأمامية مش شغالة") }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -251,16 +217,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(st: DimState, frac: Float?, label: String?) {
-        dimView.alpha = if (st.off) 1f else st.dim
-        if (st.off && offView.visibility != View.VISIBLE) {
-            videoWasPlaying = video.isPlaying; video.pause(); offView.visibility = View.VISIBLE
-        } else if (!st.off && offView.visibility == View.VISIBLE) {
-            offView.visibility = View.GONE; if (videoWasPlaying) video.start()
-        }
-        info.text = if (!debug) "" else if (frac == null) "مفيش وجه ظاهر" else
-            "قرب تقريبي: %d سم (تقدير)  |  تعتيم: %d%%".format(
-                ProximityController.estimateCm(frac).toInt(), (dimView.alpha * 100).toInt()) + (if (label != null) "  |  $label" else "")
+        if (st.off && !lastOff) { videoWasPlaying = video.isPlaying; video.pause() }
+        else if (!st.off && lastOff && videoWasPlaying) video.start()
+        lastOff = st.off
+        val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
+        ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
+            hasFace = frac != null, label = label, closeness = closeness))
+        ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else null)
     }
 
-    override fun onDestroy() { super.onDestroy(); executor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
 }

@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
-    <application android:label="TV Safety" android:theme="@style/Theme.AppCompat.NoActionBar" android:allowBackup="false">
+    <application android:label="TV Safety" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@style/Theme.TvSafety.Splash" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden">

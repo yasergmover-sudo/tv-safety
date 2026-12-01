@@ -1,0 +1,3 @@
+Age model: dima806/fairface_age_image_detection (Apache-2.0), ONNX 4-bit conversion by onnx-community
+(https://huggingface.co/onnx-community/fairface_age_image_detection-ONNX). Trained on FairFace (CC BY 4.0).
+Face detection: Google ML Kit (bundled). Runtime: ONNX Runtime (MIT). All processing is on the device.

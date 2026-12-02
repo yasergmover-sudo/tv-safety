@@ -43,8 +43,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val dimView = View(ctx).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
 
     // ---- off screen
-    private val offTitle = tv("الشاشة اتقفلت", 34f, TEXT, true).apply { gravity = Gravity.CENTER }
-    private val offSub = tv("ابعد عن الشاشة وهترجع تشتغل", 20f, MUTED).apply { gravity = Gravity.CENTER }
+    private val offTitle = tv("الشاشة اتقفلت", 44f, TEXT, true).apply { gravity = Gravity.CENTER }
+    private val offSub = tv("ابعد عن الشاشة وهترجع تشتغل", 26f, 0xFFCBD5E1.toInt()).apply { gravity = Gravity.CENTER }
+    private val offDist = tv("", 20f, MUTED).apply { gravity = Gravity.CENTER }
     private val offIcon = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_power); setPadding(dp(34), dp(34), dp(34), dp(34))
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x22F87171); setStroke(dp(2), 0x66F87171) }
@@ -52,44 +53,45 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val offView = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE; alpha = 0f
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF0B1020.toInt(), 0xFF05070F.toInt()))
-        addView(offIcon, LinearLayout.LayoutParams(dp(120), dp(120)).apply { bottomMargin = dp(22) })
-        addView(offTitle); addView(offSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        addView(offIcon, LinearLayout.LayoutParams(dp(140), dp(140)).apply { bottomMargin = dp(26) })
+        addView(offTitle); addView(offSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
+        addView(offDist, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(14) })
     }
 
     // ---- status chip (bottom)
     private val dot = View(ctx).apply { background = round(TEAL, 8) }
-    private val statusText = tv("المسافة آمنة", 17f, TEXT, true)
-    private val detailText = tv("", 14f, MUTED)
-    private val barTrack = FrameLayout(ctx).apply { background = round(0x22FFFFFF, 4) }
-    private val barFill = View(ctx).apply { background = round(TEAL, 4) }
+    private val statusText = tv("المسافة آمنة", 26f, TEXT, true)
+    private val detailText = tv("", 18f, 0xFFCBD5E1.toInt())
+    private val barTrack = FrameLayout(ctx).apply { background = round(0x26FFFFFF, 7) }
+    private val barFill = View(ctx).apply { background = round(TEAL, 7) }
     private val statusCard = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; background = round(CARD, 22, STROKE)
-        setPadding(dp(20), dp(14), dp(20), dp(16)); elevation = dp(8).toFloat()
+        setPadding(dp(26), dp(18), dp(26), dp(20)); elevation = dp(8).toFloat()
         val row = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        row.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(10) })
+        row.addView(dot, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(12) })
         row.addView(statusText)
         addView(row)
         addView(detailText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         barTrack.addView(barFill, FrameLayout.LayoutParams(0, -1))
-        addView(barTrack, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(12) })
+        addView(barTrack, LinearLayout.LayoutParams(-1, dp(14)).apply { topMargin = dp(16) })
     }
 
     // ---- top bar: title + mode switch + settings button
-    private val btnChild = tv("للأطفال فقط", 16f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(9), dp(18), dp(9)) }
-    private val btnAll = tv("للجميع", 16f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(18), dp(9), dp(18), dp(9)) }
-    private val gear = tv("إعدادات", 15f, TEXT, true).apply {
-        gravity = Gravity.CENTER; background = round(0x22FFFFFF, 20); setPadding(dp(14), dp(8), dp(14), dp(8))
+    private val btnChild = tv("للأطفال فقط", 20f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(12), dp(24), dp(12)) }
+    private val btnAll = tv("للجميع", 20f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(12), dp(24), dp(12)) }
+    private val gear = tv("إعدادات", 18f, TEXT, true).apply {
+        gravity = Gravity.CENTER; background = round(0x26FFFFFF, 24); setPadding(dp(20), dp(10), dp(20), dp(10))
     }
     private val topBar = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        background = round(CARD, 28, STROKE); setPadding(dp(18), dp(8), dp(10), dp(8)); elevation = dp(8).toFloat()
+        background = round(CARD, 36, STROKE); setPadding(dp(22), dp(10), dp(12), dp(10)); elevation = dp(8).toFloat()
         val logo = ImageView(ctx).apply { setImageResource(R.drawable.ic_launcher_foreground); setBackgroundColor(0xFF0B1020.toInt().let { 0 }) }
-        addView(logo, LinearLayout.LayoutParams(dp(34), dp(34))); addView(tv("  TV Safety", 18f, TEXT, true))
+        addView(logo, LinearLayout.LayoutParams(dp(44), dp(44))); addView(tv("  TV Safety", 22f, TEXT, true))
         addView(View(ctx), LinearLayout.LayoutParams(dp(22), 1))
-        val seg = LinearLayout(ctx).apply { background = round(0x22FFFFFF, 22); setPadding(dp(3), dp(3), dp(3), dp(3)) }
+        val seg = LinearLayout(ctx).apply { background = round(0x22FFFFFF, 30); setPadding(dp(4), dp(4), dp(4), dp(4)) }
         seg.addView(btnChild); seg.addView(btnAll); addView(seg)
         addView(View(ctx), LinearLayout.LayoutParams(dp(12), 1))
-        addView(gear, LinearLayout.LayoutParams(-2, dp(40)))
+        addView(gear, LinearLayout.LayoutParams(-2, dp(52)))
     }
 
     // ---- settings panel
@@ -97,19 +99,19 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val btnDemo = pill("فيديو تجريبي")
     private val btnPick = pill("اختار فيديو من التابلت")
     private val btnHide = pill("إخفاء الأزرار")
-    private fun pill(t: String) = tv(t, 15f, TEXT, true).apply { gravity = Gravity.CENTER; background = round(0x22FFFFFF, 18, STROKE); setPadding(dp(16), dp(10), dp(16), dp(10)) }
+    private fun pill(t: String) = tv(t, 18f, TEXT, true).apply { gravity = Gravity.CENTER; background = round(0x26FFFFFF, 24, STROKE); setPadding(dp(22), dp(13), dp(22), dp(13)) }
     private val panel = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL; background = round(CARD, 24, STROKE); setPadding(dp(20), dp(16), dp(20), dp(18)); visibility = View.GONE
-        addView(tv("الحساسية", 15f, MUTED))
-        addView(seek, LinearLayout.LayoutParams(dp(300), -2))
-        addView(tv("يمين = يتقفل من بعيد أكتر", 12f, MUTED))
+        orientation = LinearLayout.VERTICAL; background = round(CARD, 24, STROKE); setPadding(dp(26), dp(20), dp(26), dp(22)); visibility = View.GONE
+        addView(tv("الحساسية", 20f, TEXT, true))
+        addView(seek, LinearLayout.LayoutParams(dp(440), dp(44)))
+        addView(tv("يمين = يتقفل من بعيد أكتر", 16f, MUTED))
         val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         r.addView(btnDemo); r.addView(View(ctx), LinearLayout.LayoutParams(dp(10), 1)); r.addView(btnPick)
         addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(14) })
         addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
     }
 
-    private val notice = tv("", 15f, TEXT).apply {
+    private val notice = tv("", 18f, TEXT).apply {
         background = round(0xCC7F1D1D.toInt(), 16); setPadding(dp(14), dp(8), dp(14), dp(8)); visibility = View.GONE
     }
 
@@ -117,10 +119,10 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(dimView, FrameLayout.LayoutParams(-1, -1))
         root.addView(offView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(statusCard, FrameLayout.LayoutParams(dp(380), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(28) })
+        root.addView(statusCard, FrameLayout.LayoutParams(dp(560), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(32) })
         root.addView(topBar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(20) })
-        root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(88) })
-        root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(88); marginStart = dp(20) })
+        root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(104) })
+        root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(104); marginStart = dp(20) })
     }
 
     // ---- API
@@ -139,7 +141,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
 
     fun setMode(m: Mode) {
-        val on = round(TEAL, 18); val offBg = round(0x00000000, 18)
+        val on = round(TEAL, 26); val offBg = round(0x00000000, 26)
         fun style(b: TextView, sel: Boolean) { b.background = if (sel) on else offBg; b.setTextColor(if (sel) 0xFF06201C.toInt() else TEXT) }
         style(btnChild, m == Mode.CHILD_ONLY); style(btnAll, m == Mode.ALL)
     }
@@ -157,6 +159,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             s.dim > 0.05f -> "ابعد شوية عن الشاشة" to AMBER
             else -> "المسافة آمنة" to TEAL
         }
+        statusCard.visibility = if (s.off) View.GONE else View.VISIBLE
+        offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
         statusText.text = txt; (dot.background as GradientDrawable).setColor(col); (barFill.background as GradientDrawable).setColor(col)
         val parts = ArrayList<String>()
         if (!s.hasFace) parts.add("مفيش وجه ظاهر") else {
@@ -170,7 +174,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         shownDim = d
     }
     private fun applyBar(c: Float) {
-        val w = ((dp(380) - dp(40)) * c.coerceIn(0f, 1f)).toInt()
+        val w = ((dp(560) - dp(52)) * c.coerceIn(0f, 1f)).toInt()
         barFill.layoutParams = (barFill.layoutParams as FrameLayout.LayoutParams).apply { width = w }
         barFill.requestLayout()
     }

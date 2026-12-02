@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private val tracker = ScoreTracker()
     private var classifier: AgeClassifier? = null
     private var classifierError: String? = null
+    private var slowCount = 0
     @Volatile private var mode = Mode.ALL
     private var videoWasPlaying = true
     private val hideRunnable = Runnable { ui.showControls(false) }
@@ -177,7 +178,12 @@ class MainActivity : AppCompatActivity() {
                             try {
                                 if (upright == null) upright = uprightBitmap(proxy, rot)
                                 val crop = cropFace(upright, f.boundingBox)
-                                if (crop != null) { tracker.add(id, clf.childScore(crop), now); crop.recycle() }
+                                if (crop != null) {
+                                    val t0 = android.os.SystemClock.elapsedRealtime()
+                                    tracker.add(id, clf.childScore(crop), now); crop.recycle()
+                                    // weak CPU guard: 3 inferences over 4 s each -> stop using the age model (acts like everyone mode)
+                                    if (android.os.SystemClock.elapsedRealtime() - t0 > 4000) { if (++slowCount >= 3) classifierError = "slow" } else slowCount = 0
+                                }
                                 classifiedThisFrame = true
                             } catch (e: Throwable) { classifierError = e.message ?: "error" }
                         }

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://yasergmover-sudo.github.io/tv-safety/sitemap.xml

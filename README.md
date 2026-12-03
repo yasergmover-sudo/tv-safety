@@ -19,6 +19,15 @@ rough. It is not a safety guarantee.
   installing.
 - Interface in Egyptian Arabic. Requires Android 8.0 or newer.
 
+## Screenshots
+
+Preview renders produced from the app's own interface code, not screen captures from a device. The
+video area is a placeholder, not a real video.
+
+| Safe distance | Dimming as someone leans in | Screen off when too close |
+| --- | --- | --- |
+| ![Safe distance](screenshots/safe-distance.png) | ![Dimming as someone leans in](screenshots/dimming.png) | ![Screen off when too close](screenshots/screen-off.png) |
+
 ## Install
 
 Download `SmartTVSafety-universal.apk` from the

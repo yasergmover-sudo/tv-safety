@@ -53,3 +53,13 @@ class ScoreTracker(
     @Synchronized fun prune(now: Long) { map.entries.removeAll { now - it.value.lastSeen > staleMs } }
     @Synchronized fun clear() = map.clear()
 }
+
+/** Weak-CPU guard: after [limit] age-model runs in a row that each took longer than [slowMs], the model is switched off. */
+class SlowGuard(private val slowMs: Long = 4000L, private val limit: Int = 3) {
+    var tripped = false; private set
+    private var count = 0
+    fun record(durationMs: Long) {
+        if (durationMs > slowMs) { if (++count >= limit) tripped = true } else count = 0
+    }
+    fun reset() { tripped = false; count = 0 }
+}

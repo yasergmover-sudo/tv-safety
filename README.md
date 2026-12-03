@@ -1,8 +1,4 @@
-# TV Safety - حماية الأطفال من قرب التلفزيون
-
-**TV Safety** (تي في سيفتي) is a free Android app that protects kids' eyes: it plays a video full screen like a TV, and when a child gets too close, the screen dims in steps and finally turns off.
-
-تطبيق أندرويد مجاني لحماية عيون الأطفال من الجلوس قريب من التلفزيون: لو طفل قرب من الشاشة، الإضاءة بتقل بالتدريج لحد ما الشاشة تقفل.
+# TV Safety
 
 Android app that plays a video full screen like a TV. The front camera finds faces on the device; when someone
 gets close the screen dims in steps and finally turns off. Two modes: children only, or everyone.

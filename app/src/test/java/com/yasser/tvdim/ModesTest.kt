@@ -56,4 +56,18 @@ class ModesTest {
         assertTrue(AgeClassifier.childScoreFromLogits(kid) > 0.9f)
         assertTrue(AgeClassifier.childScoreFromLogits(adult) < 0.1f)
     }
+
+    @org.junit.Test fun slowGuardTripsAfterThreeSlowRunsInARow() {
+        val g = SlowGuard()
+        g.record(5000); g.record(5000); org.junit.Assert.assertFalse(g.tripped)
+        g.record(100); g.record(5000); g.record(5000); org.junit.Assert.assertFalse(g.tripped)
+        g.record(5000); org.junit.Assert.assertTrue(g.tripped)
+        g.reset(); org.junit.Assert.assertFalse(g.tripped)
+    }
+
+    @org.junit.Test fun whenModelOffUnclassifiedFacesCountAsChildSoChildModeActsLikeEveryone() {
+        val faces = listOf(FaceObs(1, 0.4f, null), FaceObs(2, 0.2f, null))
+        org.junit.Assert.assertEquals(0.4f, ModeSelector.pick(Mode.CHILD_ONLY, faces)!!, 0f)
+        org.junit.Assert.assertEquals(ModeSelector.pick(Mode.ALL, faces), ModeSelector.pick(Mode.CHILD_ONLY, faces))
+    }
 }

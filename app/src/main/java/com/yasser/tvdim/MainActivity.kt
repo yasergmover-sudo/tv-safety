@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity() {
     private val tracker = ScoreTracker()
     private var classifier: AgeClassifier? = null
     private var classifierError: String? = null
-    private var slowCount = 0
+    private val slowGuard = SlowGuard()
     @Volatile private var mode = Mode.ALL
     private var videoWasPlaying = true
     private val hideRunnable = Runnable { ui.showControls(false) }
@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
     private fun setMode(m: Mode) {
         mode = m
         getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putString("mode", if (m == Mode.CHILD_ONLY) "child" else "all").apply()
-        controller.reset(); tracker.clear(); ui.setMode(m)
+        controller.reset(); tracker.clear(); slowGuard.reset(); ui.setMode(m)
         if (m == Mode.CHILD_ONLY) executor.execute { ensureClassifier() }
     }
 
@@ -172,7 +172,7 @@ class MainActivity : AppCompatActivity() {
                     val frac = f.boundingBox.width().toFloat() / uprightW
                     val id = f.trackingId ?: (-1 - idx)
                     tracker.seen(id, now)
-                    if (m == Mode.CHILD_ONLY && !classifiedThisFrame && frac >= 0.10f && tracker.due(id, now)) {
+                    if (m == Mode.CHILD_ONLY && !slowGuard.tripped && !classifiedThisFrame && frac >= 0.10f && tracker.due(id, now)) {
                         val clf = ensureClassifier()
                         if (clf != null) {
                             try {
@@ -181,20 +181,19 @@ class MainActivity : AppCompatActivity() {
                                 if (crop != null) {
                                     val t0 = android.os.SystemClock.elapsedRealtime()
                                     tracker.add(id, clf.childScore(crop), now); crop.recycle()
-                                    // weak CPU guard: 3 inferences over 4 s each -> stop using the age model (acts like everyone mode)
-                                    if (android.os.SystemClock.elapsedRealtime() - t0 > 4000) { if (++slowCount >= 3) classifierError = "slow" } else slowCount = 0
+                                    slowGuard.record(android.os.SystemClock.elapsedRealtime() - t0)
                                 }
                                 classifiedThisFrame = true
                             } catch (e: Throwable) { classifierError = e.message ?: "error" }
                         }
                     }
-                    obs.add(FaceObs(id, frac, if (m == Mode.CHILD_ONLY) tracker.mean(id) else null))
+                    obs.add(FaceObs(id, frac, if (m == Mode.CHILD_ONLY && !slowGuard.tripped) tracker.mean(id) else null))
                 }
                 tracker.prune(now)
                 if (m == Mode.CHILD_ONLY && obs.isNotEmpty()) {
                     val b = obs.first()
                     label = when {
-                        classifierError != null -> "الموديل مش شغال"
+                        classifierError != null || slowGuard.tripped -> "الموديل مش شغال"
                         b.childScore == null -> "بيحلل…"
                         ModeSelector.isChild(b.childScore) -> "طفل (%d%%)".format((b.childScore * 100).toInt())
                         else -> "كبير (%d%%)".format(((1 - b.childScore) * 100).toInt())
@@ -229,7 +228,7 @@ class MainActivity : AppCompatActivity() {
         val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness))
-        ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else null)
+        ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)
     }
 
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }

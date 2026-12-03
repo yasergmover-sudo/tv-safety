@@ -2,7 +2,7 @@
 
 Android app that plays a video full screen like a TV. The front camera finds faces on the device; when someone
 gets close the screen dims in steps and finally turns off. Two modes: children only, or everyone.
-No picture is shown, saved or sent. The app has no INTERNET permission.
+Camera images never leave the device and are not saved. The app uses INTERNET only to check GitHub for a newer version and works fully offline otherwise; ML Kit may send anonymous usage metrics (not verified).
 
 Prototype for a school project. Distance is an estimate from face size, age is an estimate from a model. Not a safety guarantee.
 

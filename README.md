@@ -1,4 +1,4 @@
-# TV Safety
+# Smart TV Safety
 
 Android app that plays a video full screen like a TV. The front camera finds faces on the device; when someone
 gets close the screen dims in steps and finally turns off. Two modes: children only, or everyone.

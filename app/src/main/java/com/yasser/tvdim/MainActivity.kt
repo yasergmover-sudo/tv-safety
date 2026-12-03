@@ -44,6 +44,11 @@ class MainActivity : AppCompatActivity() {
         )
     }
     private val tracker = ScoreTracker()
+    // Updates run on their own thread so they can never delay the camera analysis thread or the UI.
+    private val netExecutor = Executors.newSingleThreadExecutor()
+    private var pendingUpdate: UpdateInfo? = null
+    private var downloadedApk: java.io.File? = null
+    private var checking = false
     private var classifier: AgeClassifier? = null
     private var classifierError: String? = null
     private val slowGuard = SlowGuard()
@@ -73,6 +78,9 @@ class MainActivity : AppCompatActivity() {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "video/*" }, 7)
         }
         ui.onTapBackground { pokeControls() }
+        ui.onCheck { checkForUpdate(manual = true) }
+        ui.onUpdateLater { ui.hideUpdate() }
+        ui.onUpdateInstall { startUpdateInstall() }
         ui.seek.progress = ((controller.sensitivity - 0.6f) / 1.0f * 100).toInt()
         ui.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) {
@@ -91,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         playUri(if (saved != null) Uri.parse(saved) else demoUri())
 
         if (mode == Mode.CHILD_ONLY) executor.execute { ensureClassifier() }
+        checkForUpdate(manual = false)
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
     }
@@ -112,6 +121,58 @@ class MainActivity : AppCompatActivity() {
             try { classifier = AgeClassifier(this) } catch (e: Throwable) { classifierError = e.message ?: "error" }
         }
         return classifier
+    }
+
+    private fun localVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+
+    /** One attempt, off the main thread. Offline or any error: silent for the automatic check, a short note for the manual one. Never retries. */
+    private fun checkForUpdate(manual: Boolean) {
+        val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (checking) return
+        if (!manual && now - prefs.getLong("last_check", 0L) < 12 * 3600_000L) return
+        checking = true
+        if (manual) ui.setCheckStatus("بيدوّر…")
+        netExecutor.execute {
+            val info = Updater.fetchLatest()
+            if (info != null || manual) prefs.edit().putLong("last_check", now).apply()
+            runOnUiThread {
+                checking = false
+                if (isFinishing) return@runOnUiThread
+                if (info != null && UpdateLogic.isNewer(info.version, localVersion())) {
+                    pendingUpdate = info; downloadedApk = null
+                    ui.setCheckStatus("")
+                    val ok = Updater.canInstall(this)
+                    ui.showUpdate(info.version, info.notes.ifEmpty { "نسخة أحدث من التطبيق" }, if (ok) "" else "هيطلب منك أندرويد تسمح بالتثبيت من التطبيق ده مرة واحدة", true)
+                } else if (manual) {
+                    ui.setCheckStatus(if (info == null) "مفيش اتصال أو مقدرتش أتأكد" else "أنت على آخر نسخة (${localVersion()})")
+                }
+            }
+        }
+    }
+
+    private fun startUpdateInstall() {
+        val info = pendingUpdate ?: return
+        downloadedApk?.let { launchInstaller(it); return }
+        ui.setUpdateStatus("بينزّل… 0%", false)
+        netExecutor.execute {
+            var lastShown = -10
+            val f = Updater.download(this, info) { p -> if (p >= lastShown + 5) { lastShown = p; runOnUiThread { ui.setUpdateStatus("بينزّل… $p%", false) } } }
+            runOnUiThread {
+                if (f == null) ui.setUpdateStatus("التنزيل فشل أو الملف مش مطابق. جرّب تاني بعدين.", true)
+                else { downloadedApk = f; launchInstaller(f) }
+            }
+        }
+    }
+
+    private fun launchInstaller(f: java.io.File) {
+        if (!Updater.canInstall(this)) {
+            ui.setUpdateStatus("اسمح بالتثبيت من التطبيق ده في الشاشة اللي هتفتح، وارجع واضغط تاني", true)
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        ui.setUpdateStatus("تم التنزيل. اضغط تثبيت في شاشة أندرويد", true)
+        try { startActivity(Updater.installIntent(this, f)) } catch (e: Exception) { ui.setUpdateStatus("مقدرتش أفتح شاشة التثبيت", true) }
     }
 
     private fun demoUri() = Uri.parse("android.resource://$packageName/${R.raw.demo}")
@@ -231,5 +292,5 @@ class MainActivity : AppCompatActivity() {
         ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)
     }
 
-    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdown(); netExecutor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
 }

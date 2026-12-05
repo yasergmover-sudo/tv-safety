@@ -24,9 +24,9 @@ class ScreenshotTest {
         if (panel) s.onSettingsToggle()
         return s.root
     }
-    @Test fun safe() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 85, true, null, 0.2f)))
-    @Test fun dim() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0.5f, false, 38, true, "طفل (87%)", 0.7f)))
-    @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 22, true, "طفل (91%)", 1f)))
+    @Test fun safe() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 58, true, null, 0.4f)))
+    @Test fun dim() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f)))
+    @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 21, true, "طفل (91%)", 1f)))
     @Test fun update() {
         val ctx = paparazzi.context
         val fakeVideo = View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())) }

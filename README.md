@@ -7,6 +7,9 @@ when someone sits too close the screen dims in steps and finally switches off. T
 **[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · 106 MB ·
 Android 8.0+ · front camera · landscape tablet
 
+> **Experimental. Not tested on a device.** Nobody has run this on a physical tablet yet, so treat it as a
+> prototype to try, not a finished product. It is not a safety guarantee.
+
 | Safe | Dimming | Screen off |
 |---|---|---|
 | <img src="docs/screenshots/safe.png" width="280" alt="Safe distance"> | <img src="docs/screenshots/dim.png" width="280" alt="Dimming"> | <img src="docs/screenshots/off.png" width="280" alt="Screen off"> |
@@ -15,13 +18,11 @@ Android 8.0+ · front camera · landscape tablet
 |---|---|
 | <img src="docs/screenshots/settings.png" width="280" alt="Settings"> | <img src="docs/screenshots/update.png" width="280" alt="Update available"> |
 
-> **Status: prototype for a school project.** The UI was checked with preview renders and 34 JVM tests, not on
-> a physical tablet. Distance and age are estimates, not a safety guarantee. The age model was checked on a set of 48 images
-> (15 of 15 children flagged, 0 of 33 adults), which is a small offline sample, not a measure of real-world
-> accuracy.
+
 
 The pictures above are renders of the app's UI code over a placeholder background with example numbers, not
-device captures.
+device captures. Distance and age are estimates: the age model was checked on a set of 48 images (15 of 15
+children flagged, 0 of 33 adults), a small offline sample rather than a measure of real-world accuracy.
 
 ## What it does
 

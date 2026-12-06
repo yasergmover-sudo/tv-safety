@@ -11,5 +11,7 @@ jobs:
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
       - run: gradle :app:testDebugUnitTest :app:assembleRelease
+      - name: APK size
+        run: ls -l app/build/outputs/apk/release/
       - uses: actions/upload-artifact@v4
         with: { name: tvsafety-unsigned, path: app/build/outputs/apk/release/app-release-unsigned.apk }

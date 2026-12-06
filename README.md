@@ -1,6 +1,6 @@
 # Smart TV Safety · تي في سيفتي
 
-A free Android app that turns a tablet into a TV that watches the distance. It plays a video full screen, and
+A free, open-source Android app that turns a tablet into a TV that watches the distance. It plays a video full screen, and
 when someone sits too close the screen dims in steps and finally switches off. Two modes: **children only**
 (an on-device age estimate decides who counts) or **everyone**.
 
@@ -16,7 +16,9 @@ Android 8.0+ · front camera · landscape tablet
 | <img src="docs/screenshots/settings.png" width="280" alt="Settings"> | <img src="docs/screenshots/update.png" width="280" alt="Update available"> |
 
 > **Status: prototype for a school project.** The UI was checked with preview renders and 34 JVM tests, not on
-> a physical tablet. Distance and age are estimates, not a safety guarantee.
+> a physical tablet. Distance and age are estimates, not a safety guarantee. The age model was checked on a set of 48 images
+> (15 of 15 children flagged, 0 of 33 adults), which is a small offline sample, not a measure of real-world
+> accuracy.
 
 The pictures above are renders of the app's UI code over a placeholder background with example numbers, not
 device captures.
@@ -25,9 +27,13 @@ device captures.
 
 - Full screen video from a file on the tablet, or a built-in demo clip.
 - The front camera finds faces on the device and a gauge shows the estimated distance in cm.
-- Too close: the screen dims in steps, then turns off. Move back and it comes back.
+- Too close: a dark overlay dims the video in steps. Closer still, and the app shows a full black
+  "screen off" view and pauses the video. Move back and it comes back. It never touches the tablet's
+  power or brightness settings.
 - **Children only** or **everyone** mode. In children-only mode an on-device age model decides whether the
   person in front of the screen counts.
+- If the camera loses the face (someone walked away, or a face is so close it fills the frame) the app
+  holds the last state for 2 seconds, then eases back to normal over a few seconds.
 - Sensitivity setting, hide-the-controls option, and a guard for slow devices.
 - Checks GitHub Releases for a newer version and installs it from inside the app.
 
@@ -82,3 +88,7 @@ a workflow artifact.
 Face detection: Google ML Kit (bundled model). Age model: `dima806/fairface_age_image_detection` (Apache-2.0)
 via the onnx-community ONNX conversion, trained on FairFace (CC BY 4.0). Runtime: ONNX Runtime (MIT). The full
 notice is in `app/src/main/assets/NOTICE.txt`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

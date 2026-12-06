@@ -1,9 +1,9 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'app.cash.paparazzi' }
 android {
-    namespace 'com.yasser.tvdim'
+    namespace 'com.smarttvsafety.app'
     compileSdk 34
     defaultConfig {
-        applicationId 'com.yasser.tvdim'
+        applicationId 'com.smarttvsafety.app'
         minSdk 26
         targetSdk 34
         versionCode 8
@@ -14,7 +14,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

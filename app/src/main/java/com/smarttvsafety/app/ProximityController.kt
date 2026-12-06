@@ -1,4 +1,4 @@
-package com.yasser.tvdim
+package com.smarttvsafety.app
 
 import kotlin.math.max
 import kotlin.math.min

@@ -1,4 +1,4 @@
-package com.yasser.tvdim
+package com.smarttvsafety.app
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment

@@ -1,4 +1,4 @@
-package com.yasser.tvdim
+package com.smarttvsafety.app
 
 import android.Manifest
 import android.content.Context

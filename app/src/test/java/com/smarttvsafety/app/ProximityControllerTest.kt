@@ -1,4 +1,4 @@
-package com.yasser.tvdim
+package com.smarttvsafety.app
 
 import org.junit.Assert.*
 import org.junit.Test

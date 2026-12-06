@@ -1,4 +1,4 @@
-package com.yasser.tvdim
+package com.smarttvsafety.app
 
 enum class Mode { ALL, CHILD_ONLY }
 

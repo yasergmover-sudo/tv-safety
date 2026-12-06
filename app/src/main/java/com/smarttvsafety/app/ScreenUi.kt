@@ -1,0 +1,248 @@
+package com.smarttvsafety.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+
+/** What the screen should show. Pure data so the UI can be rendered in tests. */
+data class UiState(
+    val dim: Float = 0f,          // 0..1 black overlay
+    val off: Boolean = false,
+    val cm: Int? = null,          // estimated distance
+    val hasFace: Boolean = false,
+    val label: String? = null,    // e.g. child / adult (child mode only)
+    val closeness: Float = 0f,    // 0..1 for the distance gauge
+)
+
+/** 270 degree ring gauge with the distance in the middle. */
+class GaugeView(ctx: Context) : View(ctx) {
+    var progress = 0f; var color = 0xFF5EEAD4.toInt(); var big = "--"; var small = ""
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = 0x26FFFFFF }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val t1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF8FAFC.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
+    private val t2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB6C2D4.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val sw = w * 0.1f
+        track.strokeWidth = sw; arc.strokeWidth = sw; arc.color = color
+        val r = RectF(sw / 2, sw / 2, w - sw / 2, w - sw / 2)
+        c.drawArc(r, 135f, 270f, false, track)
+        if (progress > 0.01f) c.drawArc(r, 135f, 270f * progress.coerceIn(0f, 1f), false, arc)
+        t1.textSize = w * 0.30f; t2.textSize = w * 0.14f
+        c.drawText(big, w / 2, w * 0.54f, t1)
+        c.drawText(small, w / 2, w * 0.54f + w * 0.17f, t2)
+    }
+}
+
+/** All views, built in code (RTL Arabic, dark). Video is passed in so tests can use a placeholder. */
+class ScreenUi(private val ctx: Context, private val videoLayer: View) {
+    companion object {
+        const val BG = 0xFF070B14.toInt(); const val CARD = 0xCC0E1626.toInt(); const val STROKE = 0x26FFFFFF
+        const val TEAL = 0xFF5EEAD4.toInt(); const val AMBER = 0xFFFFB020.toInt(); const val RED = 0xFFFF6B6B.toInt()
+        const val TEXT = 0xFFF8FAFC.toInt(); const val MUTED = 0xFFB6C2D4.toInt()
+    }
+
+    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
+    private fun round(color: Int, r: Int, stroke: Int = 0, sw: Int = 1) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(r).toFloat(); if (stroke != 0) setStroke(dp(sw), stroke)
+    }
+    private fun tv(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(ctx).apply {
+        text = t; textSize = size; setTextColor(color)
+        typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
+        layoutDirection = View.LAYOUT_DIRECTION_RTL; textDirection = View.TEXT_DIRECTION_RTL
+    }
+    private fun scrim(top: Boolean) = View(ctx).apply {
+        background = GradientDrawable(if (top) GradientDrawable.Orientation.TOP_BOTTOM else GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xCC000000.toInt(), 0x00000000))
+    }
+
+    val root = FrameLayout(ctx).apply { setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+    private val dimView = View(ctx).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+
+    // ---- off screen
+    private val offTitle = tv("الشاشة اتقفلت", 48f, TEXT, true).apply { gravity = Gravity.CENTER }
+    private val offSub = tv("ابعد عن الشاشة وهترجع تشتغل", 28f, MUTED).apply { gravity = Gravity.CENTER }
+    private val offDist = tv("", 22f, MUTED).apply { gravity = Gravity.CENTER }
+    private val offGlow = View(ctx).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000)).apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(300).toFloat(); colors = intArrayOf(0x44FF6B6B, 0x00000000); setGradientCenter(0.5f, 0.5f)
+        }
+    }
+    private val offIcon = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_power); setPadding(dp(38), dp(38), dp(38), dp(38))
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FF6B6B); setStroke(dp(4), 0xFFFF6B6B.toInt()) }
+    }
+    private val offView = FrameLayout(ctx).apply {
+        visibility = View.GONE; alpha = 0f; background = ColorDrawableCompat(BG)
+        addView(offGlow, FrameLayout.LayoutParams(dp(900), dp(900), Gravity.CENTER))
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            addView(offIcon, LinearLayout.LayoutParams(dp(170), dp(170)).apply { bottomMargin = dp(30) })
+            addView(offTitle); addView(offSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(offDist, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+        }
+        addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    }
+
+    // ---- status dock (bottom): gauge + status + mode switch
+    private val gauge = GaugeView(ctx)
+    private val statusText = tv("المسافة آمنة", 34f, TEXT, true)
+    private val detailText = tv("", 19f, MUTED)
+    private val btnChild = tv("للأطفال فقط", 20f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(26), dp(13), dp(26), dp(13)) }
+    private val btnAll = tv("للجميع", 20f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(26), dp(13), dp(26), dp(13)) }
+    private val seg = LinearLayout(ctx).apply {
+        layoutDirection = View.LAYOUT_DIRECTION_RTL; background = round(0x1AFFFFFF, 30, STROKE); setPadding(dp(4), dp(4), dp(4), dp(4))
+        addView(btnChild); addView(btnAll)
+    }
+    private val statusCard = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = round(CARD, 40, STROKE, 2); setPadding(dp(28), dp(22), dp(36), dp(22)); elevation = dp(10).toFloat()
+        addView(gauge, LinearLayout.LayoutParams(dp(150), dp(150)).apply { marginEnd = dp(30) })
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        statusText.gravity = Gravity.START; detailText.gravity = Gravity.START
+        col.addView(statusText, LinearLayout.LayoutParams(-1, -2))
+        col.addView(detailText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        col.addView(seg, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(18); gravity = Gravity.START })
+        addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    // ---- header: brand (right) + settings (left)
+    private val gear = tv("إعدادات", 19f, TEXT, true).apply {
+        gravity = Gravity.CENTER; background = round(0x33000000, 30, 0x40FFFFFF); setPadding(dp(26), dp(13), dp(26), dp(13))
+    }
+    private val topBar = FrameLayout(ctx).apply {
+        val brand = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val logo = ImageView(ctx).apply { setImageResource(R.drawable.ic_launcher_foreground) }
+        brand.addView(logo, LinearLayout.LayoutParams(dp(52), dp(52)))
+        brand.addView(tv("  Smart TV Safety", 24f, TEXT, true).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) })
+        addView(brand, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(gear, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+    }
+
+    // ---- settings panel
+    val seek = SeekBar(ctx).apply { max = 100 }
+    private val btnDemo = pill("فيديو تجريبي")
+    private val btnPick = pill("اختار فيديو من التابلت")
+    private val btnHide = pill("إخفاء الأزرار")
+    private val btnCheck = pill("دوّر على تحديث")
+    private val checkStatus = tv("", 17f, MUTED)
+    private fun pill(t: String) = tv(t, 19f, TEXT, true).apply { gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE); setPadding(dp(24), dp(14), dp(24), dp(14)) }
+    private val panel = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; background = round(CARD, 30, STROKE, 2); setPadding(dp(28), dp(22), dp(28), dp(24)); visibility = View.GONE
+        addView(tv("الحساسية", 22f, TEXT, true))
+        addView(seek, LinearLayout.LayoutParams(dp(460), dp(46)))
+        addView(tv("يمين = يتقفل من بعيد أكتر", 17f, MUTED))
+        val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        r.addView(btnDemo); r.addView(View(ctx), LinearLayout.LayoutParams(dp(12), 1)); r.addView(btnPick)
+        addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+        addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        val r2 = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL }
+        r2.addView(btnCheck); r2.addView(checkStatus, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(14) })
+        addView(r2, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+    }
+
+    // ---- update card (centre)
+    private val updTitle = tv("", 30f, TEXT, true)
+    private val updNotes = tv("", 20f, MUTED)
+    private val updStatus = tv("", 18f, AMBER)
+    private val updBtnInstall = pill("نزّل وثبّت").apply { background = round(TEAL, 28); setTextColor(0xFF06201C.toInt()) }
+    private val updBtnLater = pill("بعدين")
+    private val updateCard = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; background = round(0xF20E1626.toInt(), 32, STROKE, 2); visibility = View.GONE
+        setPadding(dp(36), dp(30), dp(36), dp(30)); elevation = dp(14).toFloat()
+        addView(updTitle)
+        addView(updNotes, LinearLayout.LayoutParams(dp(520), -2).apply { topMargin = dp(12) })
+        addView(updStatus, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        r.addView(updBtnInstall); r.addView(View(ctx), LinearLayout.LayoutParams(dp(14), 1)); r.addView(updBtnLater)
+        addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(22) })
+    }
+
+    private val notice = tv("", 18f, TEXT).apply {
+        background = round(0xCC7F1D1D.toInt(), 18); setPadding(dp(16), dp(10), dp(16), dp(10)); visibility = View.GONE
+    }
+
+    init {
+        root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        root.addView(scrim(true), FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
+        root.addView(scrim(false), FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
+        root.addView(dimView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(offView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(statusCard, FrameLayout.LayoutParams(dp(900), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(34) })
+        root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
+        root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(100); marginStart = dp(34) })
+        root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(100) })
+    }
+
+    // ---- API
+    fun onModeSelected(cb: (Mode) -> Unit) { btnChild.setOnClickListener { cb(Mode.CHILD_ONLY) }; btnAll.setOnClickListener { cb(Mode.ALL) } }
+    fun onDemo(cb: () -> Unit) = btnDemo.setOnClickListener { cb() }
+    fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
+    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { cb() } }
+    fun onSettingsToggle() { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+    fun onCheck(cb: () -> Unit) = btnCheck.setOnClickListener { cb() }
+    fun setCheckStatus(t: String) { checkStatus.text = t }
+    fun showUpdate(version: String, notes: String, status: String = "", canInstall: Boolean = true) {
+        updTitle.text = "في تحديث جديد: $version"; updNotes.text = notes; updStatus.text = status
+        updBtnInstall.visibility = if (canInstall) View.VISIBLE else View.GONE
+        updateCard.visibility = View.VISIBLE
+    }
+    fun setUpdateStatus(t: String, canInstall: Boolean) { updStatus.text = t; updBtnInstall.visibility = if (canInstall) View.VISIBLE else View.GONE }
+    fun hideUpdate() { updateCard.visibility = View.GONE }
+    fun updateShown() = updateCard.visibility == View.VISIBLE
+    fun onUpdateInstall(cb: () -> Unit) = updBtnInstall.setOnClickListener { cb() }
+    fun onUpdateLater(cb: () -> Unit) = updBtnLater.setOnClickListener { cb() }
+    fun onGear(cb: () -> Unit) = gear.setOnClickListener { cb() }
+    fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
+    fun showControls(show: Boolean) {
+        topBar.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { topBar.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) topBar.visibility = View.VISIBLE }.start()
+        seg.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { seg.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) seg.visibility = View.VISIBLE }.start()
+        if (!show) panel.visibility = View.GONE
+    }
+    fun controlsVisible() = topBar.visibility == View.VISIBLE
+    fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
+
+    fun setMode(m: Mode) {
+        val on = round(TEAL, 26); val offBg = round(0x00000000, 26)
+        fun style(b: TextView, sel: Boolean) { b.background = if (sel) on else offBg; b.setTextColor(if (sel) 0xFF06201C.toInt() else TEXT) }
+        style(btnChild, m == Mode.CHILD_ONLY); style(btnAll, m == Mode.ALL)
+    }
+
+    fun render(s: UiState, animate: Boolean = true) {
+        val d = if (s.off) 0f else s.dim
+        if (animate) dimView.animate().alpha(d).setDuration(260).start() else dimView.alpha = d
+        if (s.off) { offView.visibility = View.VISIBLE; if (animate) offView.animate().alpha(1f).setDuration(380).start() else offView.alpha = 1f }
+        else if (offView.visibility == View.VISIBLE) {
+            if (animate) offView.animate().alpha(0f).setDuration(300).withEndAction { offView.visibility = View.GONE }.start() else { offView.alpha = 0f; offView.visibility = View.GONE }
+        }
+        val (txt, col) = when {
+            s.off -> "قريب جدًا" to RED
+            s.dim > 0.05f -> "ابعد شوية عن الشاشة" to AMBER
+            else -> "المسافة آمنة" to TEAL
+        }
+        statusCard.visibility = if (s.off) View.GONE else View.VISIBLE
+        offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
+        (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())
+        statusText.text = txt; statusText.setTextColor(col)
+        val parts = ArrayList<String>()
+        if (!s.hasFace) parts.add("مفيش وجه ظاهر") else {
+            parts.add("تعتيم ${(d * 100).toInt().let { if (s.off) 100 else it }} بالمية")
+            s.label?.let { parts.add(it) }
+        }
+        detailText.text = parts.joinToString("   |   ")
+        gauge.color = col; gauge.progress = if (s.hasFace) s.closeness else 0f
+        gauge.big = if (s.hasFace && s.cm != null) "${s.cm}" else "--"; gauge.small = if (s.hasFace && s.cm != null) "سم" else ""
+        gauge.invalidate()
+    }
+}
+
+/** Tiny helper so the off screen can use a plain colour drawable. */
+@Suppress("FunctionName")
+private fun ColorDrawableCompat(c: Int) = android.graphics.drawable.ColorDrawable(c)

@@ -1,51 +1,84 @@
-# Smart TV Safety
+# Smart TV Safety · تي في سيفتي
 
-Android tablet app that plays a video full screen like a TV and protects children's eyes. The front camera finds
-faces; when someone gets close the screen dims in steps and finally turns off. Two modes: **children only** or **everyone**.
-Arabic (Egyptian) interface, right-to-left.
+A free Android app that turns a tablet into a TV that watches the distance. It plays a video full screen, and
+when someone sits too close the screen dims in steps and finally switches off. Two modes: **children only**
+(an on-device age estimate decides who counts) or **everyone**.
 
-> Prototype for a school project. Distance is an estimate from face size and age is an estimate from a model.
-> It is not a safety guarantee. Not yet verified by the author on a physical tablet.
-
-## What's new in 0.4.3
-A full visual redesign (see [DESIGN.md](DESIGN.md) and [CHANGELOG.md](CHANGELOG.md)): distance gauge ring, wide status dock
-with a mode switch, new mint / amber / coral status colours, a clearer "screen off" view, wider settings and update cards.
-
-## Screenshots
-Preview renders of the app UI code over a placeholder background with example numbers (not device captures).
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · 106 MB ·
+Android 8.0+ · front camera · landscape tablet
 
 | Safe | Dimming | Screen off |
 |---|---|---|
-| ![safe](docs/screenshots/safe.png) | ![dim](docs/screenshots/dim.png) | ![off](docs/screenshots/off.png) |
+| <img src="docs/screenshots/safe.png" width="280" alt="Safe distance"> | <img src="docs/screenshots/dim.png" width="280" alt="Dimming"> | <img src="docs/screenshots/off.png" width="280" alt="Screen off"> |
 
 | Settings | Update available |
 |---|---|
-| ![settings](docs/screenshots/settings.png) | ![update](docs/screenshots/update.png) |
+| <img src="docs/screenshots/settings.png" width="280" alt="Settings"> | <img src="docs/screenshots/update.png" width="280" alt="Update available"> |
 
-## Features
-- Full screen video from the tablet or a built-in demo clip.
-- Distance gauge in cm; dims in steps and turns the screen off when too close.
-- Children-only or everyone mode (on-device age estimate; the camera image is never stored or sent).
-- Sensitivity setting, hide-controls option, slow-device guard.
-- In-app update check against GitHub Releases (the only use of the network).
+> **Status: prototype for a school project.** The UI was checked with preview renders and 34 JVM tests, not on
+> a physical tablet. Distance and age are estimates, not a safety guarantee.
 
-## Privacy
-No picture is shown, saved or sent. The INTERNET permission is used only to check GitHub Releases for a newer version
-and to download it when you tap the button. CAMERA is used on the device only. REQUEST_INSTALL_PACKAGES lets the app start the install of an update.
+The pictures above are renders of the app's UI code over a placeholder background with example numbers, not
+device captures.
 
-See [SPEC.md](SPEC.md) for how it works and its limits.
+## What it does
+
+- Full screen video from a file on the tablet, or a built-in demo clip.
+- The front camera finds faces on the device and a gauge shows the estimated distance in cm.
+- Too close: the screen dims in steps, then turns off. Move back and it comes back.
+- **Children only** or **everyone** mode. In children-only mode an on-device age model decides whether the
+  person in front of the screen counts.
+- Sensitivity setting, hide-the-controls option, and a guard for slow devices.
+- Checks GitHub Releases for a newer version and installs it from inside the app.
 
 ## Install
-Download the universal APK from the latest GitHub release and open it. Android will ask you to allow installs from this app/browser once.
-All builds are signed with the same key, so new versions install over old ones.
 
-## Build (unsigned)
-Needs JDK 17, Android SDK platform 34 + build-tools 34.0.0, Gradle 8.7.
-1. `scripts/fetch_model.sh`  (downloads the 57 MB age model, checks sha256)
-2. `echo "sdk.dir=/path/to/android-sdk" > local.properties`
-3. `gradle :app:testDebugUnitTest :app:assembleRelease`
-4. Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. Sign with zipalign + apksigner using your own key.
+1. Download `SmartTVSafety-universal.apk` from the [latest release](https://github.com/yasergmover-sudo/tv-safety/releases/latest).
+2. Open the file. Android asks once to allow installs from this app or browser.
+3. Install, open, and grant the camera permission.
+
+Every release is signed with the same key, so a new version installs over the old one.
+
+There is also a one-page Arabic site with the same download button: <https://yasergmover-sudo.github.io/tv-safety/>
+
+## Privacy
+
+- No picture is shown, saved or sent. Frames are analysed in memory, on the device.
+- `CAMERA` is used on the device only.
+- `INTERNET` is used for one thing: checking GitHub Releases for a newer version, and downloading it when you
+  tap the button. Nothing else leaves the tablet.
+- `REQUEST_INSTALL_PACKAGES` lets the app start the installer for an update.
+
+## Requirements
+
+- Android 8.0 (API 26) or newer, on arm64-v8a or armeabi-v7a.
+- A front camera.
+- A tablet in landscape. The layout is built for a wide screen.
+
+## Build from source
+
+Needs JDK 17, Android SDK platform 34 with build-tools 34.0.0, and Gradle 8.7.
+
+```bash
+scripts/fetch_model.sh                      # downloads the 57 MB age model and checks its sha256
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+gradle :app:testDebugUnitTest :app:assembleRelease
+```
+
+Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. Sign it with zipalign and apksigner using your
+own key.
+
+`.github/workflows/build.yml` runs the tests and the release build on every push and uploads the unsigned APK as
+a workflow artifact.
+
+## More
+
+- [SPEC.md](SPEC.md) — how the detection and the dimming work, and where they stop being accurate.
+- [DESIGN.md](DESIGN.md) — the screen layout and colours.
+- [CHANGELOG.md](CHANGELOG.md) — what changed in each version.
 
 ## Third party
-Face detection: Google ML Kit (bundled model). Age model: dima806/fairface_age_image_detection (Apache-2.0) via
-onnx-community ONNX conversion, trained on FairFace (CC BY 4.0). Runtime: ONNX Runtime (MIT). See app/src/main/assets/NOTICE.txt.
+
+Face detection: Google ML Kit (bundled model). Age model: `dima806/fairface_age_image_detection` (Apache-2.0)
+via the onnx-community ONNX conversion, trained on FairFace (CC BY 4.0). Runtime: ONNX Runtime (MIT). The full
+notice is in `app/src/main/assets/NOTICE.txt`.

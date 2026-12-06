@@ -21,6 +21,8 @@
   .note h2 { color: #9C4400; }
   a { color: #003734; }
   .en { direction: ltr; text-align: left; color: #6F7D79; font-size: 14px; }
+  .shots { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0; }
+  .shots img { width: 300px; border-radius: 12px; border: 1px solid #EADDCE; flex: 0 0 auto; }
 </style>
 </head>
 <body>
@@ -28,40 +30,50 @@
   <h1>TV Safety</h1>
   <p class="sub">تطبيق أندرويد مجاني يحمي عيون الأطفال من الجلوس قريب من الشاشة.</p>
 
-  <a class="btn" href="https://github.com/yasergmover-sudo/tv-safety/releases/download/v0.4.0/TV-Safety-universal.apk">تحميل التطبيق (APK) مجانا</a>
-  <p class="meta">الإصدار 0.4.0 · حوالي 106 ميجا · يعمل على أندرويد (arm64 و armv7)</p>
+  <a class="btn" href="https://github.com/yasergmover-sudo/tv-safety/releases/latest/download/SmartTVSafety-universal.apk">تحميل التطبيق (APK) مجانا</a>
+  <p class="meta">الإصدار 0.4.3 · حوالي 106 ميجا · أندرويد 8 أو أحدث · كاميرا أمامية · تابلت بالعرض</p>
+
+  <div class="card">
+    <h2>شكل التطبيق</h2>
+    <div class="shots">
+      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/safe.png" alt="مسافة آمنة">
+      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/dim.png" alt="الشاشة بتعتم">
+      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/off.png" alt="الشاشة مقفولة">
+    </div>
+  </div>
 
   <div class="card">
     <h2>إزاي بيشتغل؟</h2>
     <ul>
       <li>التطبيق بيشغل فيديو على الشاشة كلها زي التلفزيون.</li>
-      <li>الكاميرا الأمامية بتكتشف الوجوه على الجهاز نفسه (مفيش صور بتتبعت أو بتتحفظ خالص، والتطبيق من غير إذن إنترنت أصلا).</li>
+      <li>الكاميرا الأمامية بتكتشف الوجوه على الجهاز نفسه، ومفيش أي صورة بتتبعت أو بتتحفظ.</li>
       <li>لو حد قرب من الشاشة، الإضاءة بتقل على مراحل، ولو فضل قريب الشاشة بتقفل.</li>
       <li>وضعان: للأطفال بس، أو لكل اللي قاعدين.</li>
+      <li>فيه مقياس مسافة بالسنتيمتر، وإعداد حساسية، وفيه زر جوه التطبيق يحدّث لآخر إصدار.</li>
     </ul>
   </div>
 
   <div class="card">
     <h2>خطوات التثبيت</h2>
     <ol>
-      <li>دوس على زرار التحميل فوق من موبايل الأندرويد.</li>
+      <li>دوس على زرار التحميل فوق من تابلت أندرويد.</li>
       <li>لما التحميل يخلص، افتح الملف من إشعارات التحميل.</li>
       <li>أندرويد هيسألك "السماح بالتثبيت من هذا المصدر"، وافق مرة واحدة (ده طبيعي لأي تطبيق بينزل من بره متجر بلاي).</li>
-      <li>دوس تثبيت، وبعدين افتح التطبيق.</li>
+      <li>دوس تثبيت، وبعدين افتح التطبيق ووافق على إذن الكاميرا.</li>
     </ol>
   </div>
 
   <div class="card note">
     <h2>ملاحظة صريحة عن تحذير "مصدر غير موثوق"</h2>
-    <p>أندرويد بيعرض تحذير لأي تطبيق بينزل من بره متجر بلاي، وده طبيعي ومش معناه إن فيه مشكلة. التطبيق مفتوح المصدر بالكامل: تقدر تشوف الكود بنفسك على
+    <p>أندرويد بيعرض تحذير لأي تطبيق بينزل من بره متجر بلاي، وده طبيعي ومش معناه إن فيه مشكلة. الكود كله مفتوح تقدر تشوفه بنفسك على
     <a href="https://github.com/yasergmover-sudo/tv-safety">صفحة المشروع على GitHub</a>.
-    التطبيق مش بيطلب إذن إنترنت، فمستحيل يبعت أي حاجة بره الموبايل.</p>
-    <p>التطبيق نموذج لمشروع مدرسي: تقدير المسافة والسن تقريبي، ومش ضمان أمان كامل.</p>
+    التطبيق بيستخدم الإنترنت في حاجة واحدة بس: إنه يتأكد من وجود إصدار أحدث ويحمّله لو انت دوست على زرار التحديث. مفيش أي صورة أو بيانات بتطلع من التابلت.</p>
+    <p>التطبيق نموذج لمشروع مدرسي: تقدير المسافة والسن تقريبي، ومش ضمان أمان كامل، ومحدش جرّبه على تابلت حقيقي غير صاحب المشروع لسه.</p>
   </div>
 
   <div class="card">
     <h2>English</h2>
-    <p class="en">TV Safety is a free, open-source Android app: it plays a video fullscreen like a TV and dims the screen in steps when someone (a child, or anyone) sits too close. No pictures are shown, saved or sent; the app has no INTERNET permission. Prototype for a school project. Download the APK above, allow "install from this source" once, and install.</p>
+    <p class="en">TV Safety is a free Android app: it plays a video fullscreen like a TV and dims the screen in steps when someone (a child, or anyone) sits too close. Frames are analysed on the device and no picture is shown, saved or sent. The app uses the internet for one thing only: checking GitHub Releases for a newer version and downloading it when you tap update. Needs Android 8.0+, a front camera and a tablet in landscape. Prototype for a school project: distance and age are estimates, not a safety guarantee. Download the APK above, allow "install from this source" once, and install. Source: <a href="https://github.com/yasergmover-sudo/tv-safety">github.com/yasergmover-sudo/tv-safety</a>.</p>
   </div>
 </div>
 </body>

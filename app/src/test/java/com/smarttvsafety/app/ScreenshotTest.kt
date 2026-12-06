@@ -1,0 +1,39 @@
+package com.smarttvsafety.app
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import org.junit.Rule
+import org.junit.Test
+
+class ScreenshotTest {
+    @get:Rule val paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        theme = "android:Theme.Material.NoActionBar",
+    )
+
+    private fun ui(mode: Mode, state: UiState, panel: Boolean = false): View {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(mode); s.render(state, animate = false)
+        if (panel) s.onSettingsToggle()
+        return s.root
+    }
+    @Test fun safe() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 58, true, null, 0.4f)))
+    @Test fun dim() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f)))
+    @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 21, true, "طفل (91%)", 1f)))
+    @Test fun update() {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())) }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL); s.render(UiState(0f, false, 85, true, null, 0.2f), animate = false)
+        s.showUpdate("0.4.2", "اسم جديد Smart TV Safety وإصلاح الموديل البطيء", "هيطلب منك أندرويد تسمح بالتثبيت من التطبيق ده مرة واحدة")
+        paparazzi.snapshot(s.root)
+    }
+    @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
+}

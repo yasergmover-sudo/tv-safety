@@ -71,6 +71,12 @@ class MainActivity : AppCompatActivity() {
         ui.setMode(mode)
         ui.onModeSelected { setMode(it); pokeControls() }
         ui.onGear { ui.onSettingsToggle(); pokeControls(30000) }
+        ui.setDockCollapsed(prefs.getBoolean("dock_collapsed", false), animate = false)
+        ui.onDockToggle { c ->
+            prefs.edit().putBoolean("dock_collapsed", c).apply()
+            handler.removeCallbacks(hideRunnable)
+            if (!c) handler.postDelayed(hideRunnable, 6000)
+        }
         ui.onHide { ui.showControls(false) }
         ui.onDemo { playUri(demoUri()) }
         ui.onPick {

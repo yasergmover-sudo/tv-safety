@@ -112,6 +112,18 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
+    // ---- dock: the safe-distance bar, folded away behind a small arrow
+    private val chevron = tv("\u25BE", 22f, MUTED).apply {
+        gravity = Gravity.CENTER; alpha = 0.65f
+        background = round(0x3DFFFFFF, 18, STROKE); setPadding(dp(26), dp(4), dp(26), dp(4))
+    }
+    private var collapsed = false
+    private val dock = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(chevron, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })
+        addView(statusCard, LinearLayout.LayoutParams(dp(900), -2))
+    }
+
     // ---- header: brand (right) + settings (left)
     private val gear = tv("إعدادات", 19f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x33000000, 30, 0x40FFFFFF); setPadding(dp(26), dp(13), dp(26), dp(13))
@@ -174,7 +186,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(scrim(false), FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
         root.addView(dimView, FrameLayout.LayoutParams(-1, -1))
         root.addView(offView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(statusCard, FrameLayout.LayoutParams(dp(900), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(34) })
+        root.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
         root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(100); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -200,6 +212,30 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onUpdateInstall(cb: () -> Unit) = updBtnInstall.setOnClickListener { cb() }
     fun onUpdateLater(cb: () -> Unit) = updBtnLater.setOnClickListener { cb() }
     fun onGear(cb: () -> Unit) = gear.setOnClickListener { cb() }
+
+    /** The small arrow on the safe-distance bar: one tap folds the bar away, the next brings it back. */
+    fun onDockToggle(cb: (Boolean) -> Unit) {
+        chevron.setOnClickListener { val c = !collapsed; setDockCollapsed(c); cb(c) }
+    }
+    fun setDockCollapsed(c: Boolean, animate: Boolean = true) {
+        collapsed = c
+        chevron.text = if (c) "\u25B4" else "\u25BE"
+        chevron.contentDescription = if (c) "افتح شريط المسافة الآمنة" else "اخفي شريط المسافة الآمنة"
+        statusCard.animate().cancel()
+        if (!animate) {
+            statusCard.alpha = if (c) 0f else 1f
+            statusCard.visibility = if (c) View.GONE else View.VISIBLE
+        } else {
+            statusCard.animate().alpha(if (c) 0f else 1f).setDuration(180)
+                .withEndAction { statusCard.visibility = if (c) View.GONE else View.VISIBLE }
+                .also { if (!c) statusCard.visibility = View.VISIBLE }.start()
+        }
+        // Reopening the bar brings the mode switch back for a moment; MainActivity re-arms the auto-hide.
+        if (!c) { seg.visibility = View.VISIBLE; seg.alpha = 1f }
+    }
+    fun dockCollapsed() = collapsed
+    fun dockBarVisible() = statusCard.visibility == View.VISIBLE
+    fun dimAlpha() = dimView.alpha
     fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
     fun showControls(show: Boolean) {
         topBar.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { topBar.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) topBar.visibility = View.VISIBLE }.start()
@@ -227,7 +263,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             s.dim > 0.05f -> "ابعد شوية عن الشاشة" to AMBER
             else -> "المسافة آمنة" to TEAL
         }
-        statusCard.visibility = if (s.off) View.GONE else View.VISIBLE
+        dock.visibility = if (s.off) View.GONE else View.VISIBLE
+        statusCard.visibility = if (s.off || collapsed) View.GONE else View.VISIBLE
         offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())
         statusText.text = txt; statusText.setTextColor(col)

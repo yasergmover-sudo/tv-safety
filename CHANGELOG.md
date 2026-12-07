@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.5 (versionCode 10)
+- Low-light warning: when the room is dark and the camera cannot see a face, a small amber chip appears in the top corner saying the protection may not be working. Before this the app looked like it was protecting the screen while it was blind.
+- Brightness is measured from the camera frames themselves (average luma of the Y plane), not from the video and not from the UI.
+- It needs dark AND no face held for 4 seconds, so a single dark frame, a dark scene in the video or a blink cannot trigger it. It clears as soon as the room brightens or a face appears.
+- Works in both modes and does not depend on the age model.
+- New pure, unit-tested class LightWatch; 10 logic tests and 6 render/behaviour tests added (58 tests total).
+
 ## 0.4.4 (versionCode 9)
 - The safe-distance bar folds away behind a small arrow: tap it once and the bar (gauge, status, mode switch) hides; tap again and it comes back. The choice is remembered, so the bar stays hidden during normal viewing and nobody can change the mode by accident.
 - Detection and dimming are untouched: they keep running while the bar is hidden.

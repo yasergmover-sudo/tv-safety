@@ -20,6 +20,7 @@ data class UiState(
     val hasFace: Boolean = false,
     val label: String? = null,    // e.g. child / adult (child mode only)
     val closeness: Float = 0f,    // 0..1 for the distance gauge
+    val lowLight: Boolean = false, // the camera cannot see well: protection may not be working
 )
 
 /** 270 degree ring gauge with the distance in the middle. */
@@ -180,6 +181,16 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         background = round(0xCC7F1D1D.toInt(), 18); setPadding(dp(16), dp(10), dp(16), dp(10)); visibility = View.GONE
     }
 
+    // ---- low-light warning: small amber chip in the top corner, on the dark fade, away from the video
+    // centre and away from the safe-distance bar. It never takes focus and never blocks a tap target.
+    private val lowLightChip = tv("الإضاءة ضعيفة — الحماية ممكن ماتشتغلش", 18f, 0xFF20180A.toInt(), true).apply {
+        gravity = Gravity.CENTER
+        background = round(0xC4FFB020.toInt(), 18, 0x99FFE0A8.toInt(), 1)
+        setPadding(dp(20), dp(11), dp(20), dp(11))
+        visibility = View.GONE; isFocusable = false; isClickable = false
+        elevation = dp(6).toFloat()
+    }
+
     init {
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(scrim(true), FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
@@ -188,6 +199,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(offView, FrameLayout.LayoutParams(-1, -1))
         root.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
+        root.addView(lowLightChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(96); rightMargin = dp(34) })
         root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(100); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(100) })
@@ -244,6 +256,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
     fun controlsVisible() = topBar.visibility == View.VISIBLE
     fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
+    fun lowLightShown() = lowLightChip.visibility == View.VISIBLE
 
     fun setMode(m: Mode) {
         val on = round(TEAL, 26); val offBg = round(0x00000000, 26)
@@ -265,6 +278,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         }
         dock.visibility = if (s.off) View.GONE else View.VISIBLE
         statusCard.visibility = if (s.off || collapsed) View.GONE else View.VISIBLE
+        lowLightChip.visibility = if (s.lowLight && !s.off) View.VISIBLE else View.GONE
         offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())
         statusText.text = txt; statusText.setTextColor(col)

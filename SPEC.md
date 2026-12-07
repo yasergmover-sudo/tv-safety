@@ -10,12 +10,13 @@
 - Modes: children only (adults do not trigger) or everyone.
 - Settings: sensitivity, video source (tablet file or demo), hide buttons, update check.
 - Updates: GitHub Releases check; the user taps to download and install.
+- Low light: average brightness of the camera frames (Y plane). If the scene stays dark and no face is found for 4 s, a small amber chip says the protection may not be working. Clears at once on brightness or a face. Independent of the age model.
 
 ## Permissions
 CAMERA, INTERNET (updates only), REQUEST_INSTALL_PACKAGES (start update install).
 
 ## Tested
-- 34 JVM unit/render tests (logic, update parsing, UI renders).
+- 58 JVM unit/render tests (logic, low-light guard, update parsing, UI renders).
 - Age model on a 48-image set: 15/15 children flagged, 0/33 adults flagged (offline test, small set).
 
 ## Not verified

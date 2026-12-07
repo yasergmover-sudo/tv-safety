@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var video: VideoView
     private lateinit var ui: ScreenUi
     private val controller = ProximityController()
+    private val lightWatch = LightWatch()
     private val executor = Executors.newSingleThreadExecutor()
     private val detector by lazy {
         FaceDetection.getClient(
@@ -223,6 +224,8 @@ class MainActivity : AppCompatActivity() {
     private fun analyze(proxy: ImageProxy) {
         val media = proxy.image
         if (media == null) { proxy.close(); return }
+        // Real scene brightness of this frame, read from the camera's own luma plane before ML Kit sees it.
+        val luma = averageLuma(media)
         val rot = proxy.imageInfo.rotationDegrees
         val uprightW = if (rot % 180 == 0) proxy.width else proxy.height
         val input = InputImage.fromMediaImage(media, rot)
@@ -268,10 +271,36 @@ class MainActivity : AppCompatActivity() {
                 }
                 val frac = ModeSelector.pick(m, obs)
                 val st = controller.update(frac, now)
+                val light = lightWatch.update(luma, faces.isNotEmpty(), now)
                 val shown = obs.firstOrNull()?.fraction
-                runOnUiThread { render(st, shown, label) }
+                runOnUiThread { render(st, shown, label, light.warn) }
             }
             .addOnCompleteListener(executor) { proxy.close() } // frame is dropped here, never stored
+    }
+
+    /** Average brightness of the camera frame's Y plane, 0 = black and 1 = white. Sampled on a grid, never stored or sent. */
+    private fun averageLuma(image: android.media.Image): Float {
+        val plane = image.planes[0]
+        val buf = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val w = image.width; val h = image.height
+        if (w <= 0 || h <= 0 || rowStride <= 0 || pixelStride <= 0) return 1f
+        val stepX = (w / 64).coerceAtLeast(1)
+        val stepY = (h / 48).coerceAtLeast(1)
+        var sum = 0L; var count = 0
+        var y = 0
+        while (y < h) {
+            val rowStart = y * rowStride
+            var x = 0
+            while (x < w) {
+                val idx = rowStart + x * pixelStride
+                if (idx < buf.limit()) { sum += buf.get(idx).toInt() and 0xFF; count++ }
+                x += stepX
+            }
+            y += stepY
+        }
+        return if (count == 0) 1f else (sum.toFloat() / count) / 255f
     }
 
     private fun uprightBitmap(proxy: ImageProxy, rot: Int): Bitmap {
@@ -288,13 +317,13 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createBitmap(src, l, t, r - l, b - t)
     }
 
-    private fun render(st: DimState, frac: Float?, label: String?) {
+    private fun render(st: DimState, frac: Float?, label: String?, lowLight: Boolean) {
         if (st.off && !lastOff) { videoWasPlaying = video.isPlaying; video.pause() }
         else if (!st.off && lastOff && videoWasPlaying) video.start()
         lastOff = st.off
         val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
-            hasFace = frac != null, label = label, closeness = closeness))
+            hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight))
         ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)
     }
 

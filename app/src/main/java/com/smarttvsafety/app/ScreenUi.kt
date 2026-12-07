@@ -113,9 +113,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     // ---- dock: the safe-distance bar, folded away behind a small arrow
-    private val chevron = tv("\u25BE", 22f, MUTED).apply {
-        gravity = Gravity.CENTER; alpha = 0.65f
-        background = round(0x3DFFFFFF, 18, STROKE); setPadding(dp(26), dp(4), dp(26), dp(4))
+    private val chevron = tv("\u25BE", 26f, TEXT).apply {
+        gravity = Gravity.CENTER
+        background = round(0xD90E1626.toInt(), 20, 0x8CFFFFFF.toInt(), 2); setPadding(dp(28), dp(6), dp(28), dp(6))
     }
     private var collapsed = false
     private val dock = LinearLayout(ctx).apply {

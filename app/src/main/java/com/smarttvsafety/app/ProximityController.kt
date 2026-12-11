@@ -1,5 +1,6 @@
 package com.smarttvsafety.app
 
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.tan
@@ -47,12 +48,58 @@ class ProximityController(
     }
 
     companion object {
+        /**
+         * The sensitivity scale, unchanged from the slider: it multiplies the measured face size before it is
+         * compared with the dim and off thresholds. 0.60 = least sensitive, 1.60 = most, 1.00 = the default.
+         */
+        const val SENS_MIN = 0.6f
+        const val SENS_MAX = 1.6f
+        /** The slider has 101 stops, so the scale moves in steps of 0.01. The number field uses the same step. */
+        const val SENS_STEPS = 100
+
         /** Rough estimate only: assumes face width 14 cm and a 62 degree horizontal field of view. */
         fun estimateCm(faceFraction: Float, faceWidthCm: Float = 14f, hfovDeg: Float = 62f): Float {
             if (faceFraction <= 0f) return Float.POSITIVE_INFINITY
             val t = tan(Math.toRadians(hfovDeg / 2.0)).toFloat()
             return faceWidthCm / (faceFraction * 2f * t)
         }
-        fun clampSensitivity(v: Float) = min(1.6f, max(0.6f, v))
+        fun clampSensitivity(v: Float) = min(SENS_MAX, max(SENS_MIN, v))
+
+        /** Slider stop (0..100) to sensitivity. */
+        fun sensitivityFromProgress(p: Int) =
+            clampSensitivity(SENS_MIN + p.coerceIn(0, SENS_STEPS) / SENS_STEPS.toFloat())
+
+        /** Sensitivity to the nearest slider stop (0..100). */
+        fun progressFromSensitivity(v: Float) =
+            Math.round((clampSensitivity(v) - SENS_MIN) * SENS_STEPS).coerceIn(0, SENS_STEPS)
+
+        /** Snaps to a slider stop, so the number and the slider can never disagree. */
+        fun quantizeSensitivity(v: Float) = sensitivityFromProgress(progressFromSensitivity(v))
+
+        /** The number as the field shows it: two decimals, dot. */
+        fun formatSensitivity(v: Float) = String.format(Locale.US, "%.2f", quantizeSensitivity(v))
+
+        /**
+         * Reads what was typed into the number field. Accepts ٠-٩ and ۰-۹ digits and a comma or the Arabic
+         * decimal separator, because an Arabic keyboard can send any of them. Null when it is not a number.
+         */
+        fun parseSensitivity(text: String): Float? {
+            val sb = StringBuilder()
+            for (ch in text.trim()) {
+                when {
+                    ch in '0'..'9' -> sb.append(ch)
+                    ch in '\u0660'..'\u0669' -> sb.append('0' + (ch - '\u0660'))
+                    ch in '\u06F0'..'\u06F9' -> sb.append('0' + (ch - '\u06F0'))
+                    ch == '.' || ch == ',' || ch == '\u066B' -> sb.append('.')
+                    ch.isWhitespace() -> Unit
+                    else -> return null
+                }
+            }
+            val s = sb.toString()
+            if (s.isEmpty() || s.count { it == '.' } > 1) return null
+            val v = s.toFloatOrNull() ?: return null
+            if (!v.isFinite()) return null
+            return quantizeSensitivity(v)
+        }
     }
 }

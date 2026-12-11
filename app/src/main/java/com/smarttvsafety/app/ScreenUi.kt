@@ -7,9 +7,15 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
 /** What the screen should show. Pure data so the UI can be rendered in tests. */
@@ -140,6 +146,29 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     // ---- settings panel
     val seek = SeekBar(ctx).apply { max = 100 }
+
+    /** The same setting as the slider, typed as an exact number. 0.60 to 1.60, two decimals. */
+    val sensField = EditText(ctx).apply {
+        setText(ProximityController.formatSensitivity(1f))
+        textSize = 22f
+        setTextColor(TEXT)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = round(0x1AFFFFFF, 18, STROKE)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        maxLines = 1
+        // The number is Latin digits, so it reads left to right even inside the Arabic panel.
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        textDirection = View.TEXT_DIRECTION_LTR
+        contentDescription = "الحساسية بالظبط، من 0.60 لـ 1.60"
+    }
+    private val sensRow = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(seek, LinearLayout.LayoutParams(dp(460), dp(46)))
+        addView(sensField, LinearLayout.LayoutParams(dp(120), dp(46)).apply { marginStart = dp(12) })
+    }
     private val btnDemo = pill("فيديو تجريبي")
     private val btnPick = pill("اختار فيديو من التابلت")
     private val btnHide = pill("إخفاء الأزرار")
@@ -149,8 +178,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val panel = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; background = round(CARD, 30, STROKE, 2); setPadding(dp(28), dp(22), dp(28), dp(24)); visibility = View.GONE
         addView(tv("الحساسية", 22f, TEXT, true))
-        addView(seek, LinearLayout.LayoutParams(dp(460), dp(46)))
-        addView(tv("يمين = يتقفل من بعيد أكتر", 17f, MUTED))
+        addView(sensRow, LinearLayout.LayoutParams(dp(592), -2))
+        addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 17f, MUTED))
         val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         r.addView(btnDemo); r.addView(View(ctx), LinearLayout.LayoutParams(dp(12), 1)); r.addView(btnPick)
         addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
@@ -209,8 +238,42 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onModeSelected(cb: (Mode) -> Unit) { btnChild.setOnClickListener { cb(Mode.CHILD_ONLY) }; btnAll.setOnClickListener { cb(Mode.ALL) } }
     fun onDemo(cb: () -> Unit) = btnDemo.setOnClickListener { cb() }
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
-    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { cb() } }
-    fun onSettingsToggle() { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { sensField.clearFocus(); cb() } }
+    fun onSettingsToggle() {
+        val open = panel.visibility != View.VISIBLE
+        panel.visibility = if (open) View.VISIBLE else View.GONE
+        if (!open) { sensField.clearFocus(); hideKeyboard() }
+    }
+
+    /** Puts a value in the number field. Never overwrites what he is typing, unless force is set. */
+    fun setSensitivityText(v: Float, force: Boolean = false) {
+        if (!force && sensField.hasFocus()) return
+        val t = ProximityController.formatSensitivity(v)
+        if (sensField.text.toString() != t) sensField.setText(t)
+    }
+
+    /**
+     * Typing an exact sensitivity. commit = he pressed done, tapped elsewhere or left the field;
+     * the live call is every keystroke, so the slider follows while he types.
+     */
+    fun onSensitivityTyped(cb: (text: String, commit: Boolean) -> Unit) {
+        sensField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { cb(s?.toString() ?: "", false) }
+        })
+        sensField.setOnEditorActionListener { _, actionId, event ->
+            val done = actionId == EditorInfo.IME_ACTION_DONE ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            if (done) { cb(sensField.text.toString(), true); sensField.clearFocus(); true } else false
+        }
+        sensField.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) cb(sensField.text.toString(), true) }
+    }
+
+    fun hideKeyboard() {
+        (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(sensField.windowToken, 0)
+    }
     fun onCheck(cb: () -> Unit) = btnCheck.setOnClickListener { cb() }
     fun setCheckStatus(t: String) { checkStatus.text = t }
     fun showUpdate(version: String, notes: String, status: String = "", canInstall: Boolean = true) {
@@ -252,7 +315,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun showControls(show: Boolean) {
         topBar.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { topBar.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) topBar.visibility = View.VISIBLE }.start()
         seg.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { seg.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) seg.visibility = View.VISIBLE }.start()
-        if (!show) panel.visibility = View.GONE
+        if (!show) { panel.visibility = View.GONE; sensField.clearFocus(); hideKeyboard() }
     }
     fun controlsVisible() = topBar.visibility == View.VISIBLE
     fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }

@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         ui = ScreenUi(this, video)
         ui.setMode(mode)
         ui.onModeSelected { setMode(it); pokeControls() }
-        ui.onGear { ui.onSettingsToggle(); pokeControls(30000) }
+        ui.onGear { ui.onSettingsToggle(); ui.setSensitivityText(controller.sensitivity, force = true); pokeControls(30000) }
         ui.setDockCollapsed(prefs.getBoolean("dock_collapsed", false), animate = false)
         ui.onDockToggle { c ->
             prefs.edit().putBoolean("dock_collapsed", c).apply()
@@ -88,15 +88,33 @@ class MainActivity : AppCompatActivity() {
         ui.onCheck { checkForUpdate(manual = true) }
         ui.onUpdateLater { ui.hideUpdate() }
         ui.onUpdateInstall { startUpdateInstall() }
-        ui.seek.progress = ((controller.sensitivity - 0.6f) / 1.0f * 100).toInt()
+        ui.seek.progress = ProximityController.progressFromSensitivity(controller.sensitivity)
+        ui.setSensitivityText(controller.sensitivity, force = true)
         ui.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) {
-                controller.sensitivity = ProximityController.clampSensitivity(0.6f + p / 100f)
-                prefs.edit().putFloat("sens", controller.sensitivity).apply()
+                saveSensitivity(ProximityController.sensitivityFromProgress(p))
             }
-            override fun onStartTrackingTouch(sb: SeekBar) { handler.removeCallbacks(hideRunnable) }
+            override fun onStartTrackingTouch(sb: SeekBar) {
+                handler.removeCallbacks(hideRunnable)
+                // Touching the slider makes it the one he is setting: the field commits what he typed, then follows.
+                ui.sensField.clearFocus()
+            }
             override fun onStopTrackingTouch(sb: SeekBar) { pokeControls(30000) }
         })
+        ui.onSensitivityTyped { text, commit ->
+            // Typing takes longer than the auto-hide delay, so keep the controls up while he is in the field.
+            handler.removeCallbacks(hideRunnable)
+            handler.postDelayed(hideRunnable, 60000)
+            val typed = ProximityController.parseSensitivity(text)
+            if (typed == null) {
+                // Not a number yet: leave what he is typing alone, and put the real value back when he stops.
+                if (commit) ui.setSensitivityText(controller.sensitivity, force = true)
+            } else {
+                saveSensitivity(typed)
+                if (commit) ui.setSensitivityText(typed, force = true)
+            }
+            if (commit) ui.hideKeyboard()
+        }
         setContentView(ui.root)
         ui.render(UiState(), animate = false)
         pokeControls()
@@ -112,6 +130,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * The one place that writes the setting: the slider, the number field and the saved value can never drift
+     * apart. The value is snapped to a slider stop, saved under the same "sens" key as before.
+     */
+    private fun saveSensitivity(v: Float) {
+        val s = ProximityController.quantizeSensitivity(v)
+        controller.sensitivity = s
+        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putFloat("sens", s).apply()
+        ui.seek.progress = ProximityController.progressFromSensitivity(s)
+        ui.setSensitivityText(s)
+    }
     private fun pokeControls(ms: Long = 6000) {
         ui.showControls(true); handler.removeCallbacks(hideRunnable); handler.postDelayed(hideRunnable, ms)
     }

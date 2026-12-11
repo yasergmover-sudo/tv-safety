@@ -36,7 +36,7 @@ children flagged, 0 of 33 adults), a small offline sample rather than a measure 
 - If the camera loses the face (someone walked away, or a face is so close it fills the frame) the app
   holds the last state for 2 seconds, then eases back to normal over a few seconds.
 - **Low-light warning**: in a dark room the camera may not see a face at all. When the scene stays dark and no face is found for a few seconds, a small amber chip says the protection may not be working, so the screen never looks protected while it is blind.
-- Sensitivity setting, hide-the-controls option, and a guard for slow devices.
+- Sensitivity setting: drag the slider or type the exact number (0.60 to 1.60). Also a hide-the-controls option and a guard for slow devices.
 - Checks GitHub Releases for a newer version and installs it from inside the app.
 
 ## Install

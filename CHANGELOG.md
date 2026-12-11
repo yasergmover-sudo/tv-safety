@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- The sensitivity can now be typed as an exact number in the box next to the slider. The slider and the box are the same setting: 0.60 to 1.60 in steps of 0.01, clamped to that range, saved under the same key as before, so a saved value keeps its meaning. Arabic-Indic digits and a comma decimal separator are accepted.
+- The number snaps to the slider's own step (0.01), so the box and the slider can never show different values.
+- New pure helpers on ProximityController (range, slider stop to value and back, parse, format) with 9 unit tests.
+
 ## 0.4.5 (versionCode 10)
 - Low-light warning: when the room is dark and the camera cannot see a face, a small amber chip appears in the top corner saying the protection may not be working. Before this the app looked like it was protecting the screen while it was blind.
 - Brightness is measured from the camera frames themselves (average luma of the Y plane), not from the video and not from the UI.

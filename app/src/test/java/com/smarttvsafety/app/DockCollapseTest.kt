@@ -49,18 +49,46 @@ class DockCollapseTest {
         assertFalse(s.dockBarVisible())
     }
 
-    @Test fun dimmingKeepsWorkingWhileBarHidden() {
+    @Test fun dimmingRestoresTheDockEvenIfCollapsed() {
         val s = ui()
         s.setDockCollapsed(true, animate = false)
         s.render(UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f), animate = false)
         assertEquals(0.46f, s.dimAlpha(), 0.001f)
-        assertFalse(s.dockBarVisible())
+        assertTrue(s.dockBarVisible())
+        assertFalse(s.dockHandleVisible())
     }
 
     @Test fun screenOffHidesTheArrowToo() {
         val s = ui()
         s.render(UiState(1f, true, 21, true, null, 1f), animate = false)
         assertFalse(s.dockBarVisible())
+    }
+
+    @Test fun hideRemovesHeaderScrimsAndIdleDock() {
+        val s = ui()
+        s.showControls(false, animate = false)
+        assertFalse(s.controlsVisible())
+        assertFalse(s.scrimsVisible())
+        assertFalse(s.dockBarVisible())
+        assertFalse(s.dockHandleVisible())
+        s.render(UiState(lowLight = true), animate = false)
+        assertTrue(s.dockBarVisible())
+        assertTrue(s.lowLightShown())
+        assertFalse(s.scrimsVisible())
+        s.render(UiState(), animate = false)
+        assertFalse(s.dockBarVisible())
+        assertFalse(s.lowLightShown())
+    }
+
+    @Test fun alreadyUnsafeAtLaunchTakesOverImmediately() {
+        val st = ProximityController().update(.60f, 1L)
+        assertTrue(st.off)
+        val s = ui()
+        s.render(UiState(off = st.off, dim = st.dim), animate = true)
+        assertTrue(s.safetyScreenVisible())
+        assertFalse(s.controlsVisible())
+        assertFalse(s.dockBarVisible())
+        assertFalse(s.scrimsVisible())
     }
 
     @Test fun openSnapshot() {

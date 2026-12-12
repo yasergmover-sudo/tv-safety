@@ -30,6 +30,9 @@ class ProximityController(
 
     fun reset() { smoothed = 0f; off = false; lastSeenMs = 0L; lastUpdateMs = 0L }
 
+    /** A conservative launch-only check before potentially slow age classification. */
+    fun isInitiallyNear(faceFraction: Float) = faceFraction * sensitivity > dimStart
+
     fun update(faceFraction: Float?, nowMs: Long): DimState {
         val dt = if (lastUpdateMs == 0L) 0L else nowMs - lastUpdateMs
         lastUpdateMs = nowMs

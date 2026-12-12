@@ -2,7 +2,9 @@ package com.smarttvsafety.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -19,7 +21,7 @@ object UpdateLogic {
     fun parseVersion(s: String): List<Int>? {
         val t = s.trim().removePrefix("v").removePrefix("V")
         if (!Regex("""\d+(\.\d+){0,3}""").matches(t)) return null
-        return t.split(".").map { it.toInt() }
+        return t.split(".").map { it.toIntOrNull() ?: return null }
     }
     /** true only when [remote] is strictly newer than [local]. Unparseable = false (never offer). */
     fun isNewer(remote: String, local: String): Boolean {
@@ -31,6 +33,9 @@ object UpdateLogic {
         }
         return false
     }
+    internal fun matchesInstalledSigner(current: Set<String>, candidate: Set<String>): Boolean =
+        current.isNotEmpty() && current == candidate
+
     /** One short line from the release body: first non-empty line, markdown marks removed, max 110 chars. */
     fun oneLine(body: String?): String {
         val line = (body ?: "").lineSequence().map { it.trim().trimStart('#', '-', '*', ' ') }.firstOrNull { it.isNotEmpty() } ?: ""
@@ -94,9 +99,21 @@ object Updater {
 
     @Suppress("DEPRECATION")
     private fun isValidUpgrade(ctx: Context, f: File): Boolean {
-        val pi = ctx.packageManager.getPackageArchiveInfo(f.path, 0) ?: return false
-        val cur = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        return pi.packageName == ctx.packageName && pi.versionCode > cur.versionCode
+        val modern = Build.VERSION.SDK_INT >= 28
+        val flags = if (modern) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val pm = ctx.packageManager
+        val pi = pm.getPackageArchiveInfo(f.path, flags) ?: return false
+        val cur = pm.getPackageInfo(ctx.packageName, flags)
+        val candidateCode = if (modern) pi.longVersionCode else pi.versionCode.toLong()
+        val currentCode = if (modern) cur.longVersionCode else cur.versionCode.toLong()
+        fun signers(pkg: PackageInfo): Set<String> {
+            val signatures = if (modern) pkg.signingInfo?.apkContentsSigners else pkg.signatures
+            return signatures.orEmpty().map { it.toCharsString() }.toSet()
+        }
+        // This release line keeps one stable signing key. A key migration needs explicit setup,
+        // not an installer dialog for an APK we already know cannot update this installation.
+        return pi.packageName == ctx.packageName && candidateCode > currentCode &&
+            UpdateLogic.matchesInstalledSigner(signers(cur), signers(pi))
     }
 
     /** Opens Android's own installer. The user still has to tap Install there. */

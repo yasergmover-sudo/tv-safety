@@ -90,6 +90,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     val root = FrameLayout(ctx).apply { setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+    private val chrome = PlaybackChrome()
+    private val topScrim = scrim(true)
+    private val bottomScrim = scrim(false)
     private val dimView = View(ctx).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
 
     // ---- off screen
@@ -148,11 +151,17 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         gravity = Gravity.CENTER
         background = round(0xD90E1626.toInt(), 20, 0x8CFFFFFF.toInt(), 2); setPadding(dp(28), dp(6), dp(28), dp(6))
     }
-    private var collapsed = false
-    private val dock = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        addView(chevron, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })
-        addView(statusCard, LinearLayout.LayoutParams(capped(900), -2))
+    private val dock = FrameLayout(ctx).apply {
+        val arrowSize = dp(48)
+        val overlap = arrowSize / 2
+        addView(statusCard, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            topMargin = overlap
+        })
+        addView(chevron, FrameLayout.LayoutParams(arrowSize, arrowSize, Gravity.TOP or Gravity.START).apply {
+            marginStart = dp(18)
+        })
+        chevron.translationZ = dp(12).toFloat()
+        chevron.setPadding(0, 0, 0, 0)
     }
 
     // ---- header: brand (right) + one small arrow button (left) that opens settings and the mode.
@@ -271,11 +280,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     init {
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        root.addView(scrim(true), FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
-        root.addView(scrim(false), FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
+        root.addView(topScrim, FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
+        root.addView(bottomScrim, FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
         root.addView(dimView, FrameLayout.LayoutParams(-1, -1))
         root.addView(offView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
+        root.addView(dock, FrameLayout.LayoutParams(capped(900), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
         root.addView(lowLightChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(96); rightMargin = dp(34) })
         root.addView(panel, FrameLayout.LayoutParams(capped(648), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
@@ -302,12 +311,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
     fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { sensField.clearFocus(); hideMenu(); cb() } }
     /** The panel is a sheet: while it is open the safe-distance bar steps aside instead of peeking out from behind. */
-    private var panelOpen = false
     fun onSettingsToggle() {
         val open = panel.visibility != View.VISIBLE
         panel.visibility = if (open) View.VISIBLE else View.GONE
-        panelOpen = open
-        dock.visibility = if (panelOpen) View.GONE else View.VISIBLE
+        chrome.settingsOpen = open
+        applyDock()
         if (!open) { sensField.clearFocus(); hideKeyboard() }
     }
 
@@ -353,35 +361,67 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onUpdateInstall(cb: () -> Unit) = updBtnInstall.setOnClickListener { cb() }
     fun onUpdateLater(cb: () -> Unit) = updBtnLater.setOnClickListener { cb() }
 
-    /** The small arrow on the safe-distance bar: one tap folds the bar away, the next brings it back. */
+    /** The handle sits on the card's leading edge. It folds only the idle card, never an alert. */
     fun onDockToggle(cb: (Boolean) -> Unit) {
-        chevron.setOnClickListener { val c = !collapsed; setDockCollapsed(c); cb(c) }
+        chevron.setOnClickListener {
+            if (chrome.dockCanToggle) {
+                val collapse = !chrome.dockCollapsed
+                setDockCollapsed(collapse)
+                cb(collapse)
+            }
+        }
     }
     fun setDockCollapsed(c: Boolean, animate: Boolean = true) {
-        collapsed = c
-        chevron.text = if (c) "\u25B4" else "\u25BE"
-        chevron.contentDescription = if (c) "افتح شريط المسافة الآمنة" else "اخفي شريط المسافة الآمنة"
-        statusCard.animate().cancel()
-        if (!animate) {
-            statusCard.alpha = if (c) 0f else 1f
-            statusCard.visibility = if (c) View.GONE else View.VISIBLE
-        } else {
-            statusCard.animate().alpha(if (c) 0f else 1f).setDuration(180)
-                .withEndAction { statusCard.visibility = if (c) View.GONE else View.VISIBLE }
-                .also { if (!c) statusCard.visibility = View.VISIBLE }.start()
-        }
-        // Reopening the bar closes the menu; MainActivity re-arms the auto-hide.
+        chrome.dockCollapsed = c
+        applyDock()
         if (!c) hideMenu()
+        if (animate && chrome.dockExpanded) {
+            statusCard.alpha = .72f
+            statusCard.animate().alpha(1f).setDuration(180).start()
+        }
     }
-    fun dockCollapsed() = collapsed
-    fun dockBarVisible() = statusCard.visibility == View.VISIBLE
+    private fun applyDock() {
+        dock.visibility = if (chrome.dockVisible) View.VISIBLE else View.GONE
+        statusCard.visibility = if (chrome.dockExpanded) View.VISIBLE else View.GONE
+        chevron.visibility = if (chrome.dockCanToggle) View.VISIBLE else View.GONE
+        chevron.text = if (chrome.dockCollapsed) "\u25B4" else "\u25BE"
+        chevron.contentDescription = if (chrome.dockCollapsed) "افتح شريط المسافة الآمنة" else "اخفي شريط المسافة الآمنة"
+    }
+    fun dockCollapsed() = chrome.dockCollapsed
+    fun dockBarVisible() = chrome.dockExpanded
+    fun dockHandleVisible() = chrome.dockCanToggle
     fun dimAlpha() = dimView.alpha
     fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
-    fun showControls(show: Boolean) {
-        topBar.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { topBar.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) topBar.visibility = View.VISIBLE }.start()
-        if (!show) { panel.visibility = View.GONE; panelOpen = false; menuCard.visibility = View.GONE; sensField.clearFocus(); hideKeyboard() }
+    private var chromeTarget = true
+    private fun applyHeader(animate: Boolean) {
+        val show = chrome.controlsVisible
+        if (animate && show == chromeTarget) return
+        chromeTarget = show
+        for (view in listOf(topBar, topScrim, bottomScrim)) {
+            view.animate().cancel()
+            if (!animate) {
+                view.alpha = if (show) 1f else 0f
+                view.visibility = if (show) View.VISIBLE else View.GONE
+            } else {
+                if (show) view.visibility = View.VISIBLE
+                view.animate().alpha(if (show) 1f else 0f).setDuration(250)
+                    .withEndAction { if (!show) view.visibility = View.GONE }.start()
+            }
+        }
+    }
+    private fun closePanels() {
+        panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
+        if (sensField.hasFocus()) { sensField.clearFocus(); hideKeyboard() }
+    }
+    fun showControls(show: Boolean, animate: Boolean = true) {
+        chrome.controlsRequested = show
+        if (!show) closePanels()
+        applyHeader(animate)
+        applyDock()
     }
     fun controlsVisible() = topBar.visibility == View.VISIBLE
+    fun scrimsVisible() = topScrim.visibility == View.VISIBLE || bottomScrim.visibility == View.VISIBLE
+    fun safetyScreenVisible() = offView.visibility == View.VISIBLE
     fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
     fun lowLightShown() = lowLightChip.visibility == View.VISIBLE
 
@@ -391,20 +431,36 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         style(btnChild, m == Mode.CHILD_ONLY); style(btnAll, m == Mode.ALL)
     }
 
+    private var offTarget = false
+    private var dimTarget = 0f
     fun render(s: UiState, animate: Boolean = true) {
+        chrome.update(s.off, s.dim, s.lowLight)
+        if (s.off && !offTarget) closePanels()
+        applyHeader(animate && !s.off)
         val d = if (s.off) 0f else s.dim
-        if (animate) dimView.animate().alpha(d).setDuration(260).start() else dimView.alpha = d
-        if (s.off) { offView.visibility = View.VISIBLE; if (animate) offView.animate().alpha(1f).setDuration(380).start() else offView.alpha = 1f }
-        else if (offView.visibility == View.VISIBLE) {
-            if (animate) offView.animate().alpha(0f).setDuration(300).withEndAction { offView.visibility = View.GONE }.start() else { offView.alpha = 0f; offView.visibility = View.GONE }
+        if (d != dimTarget || !animate) {
+            dimTarget = d
+            dimView.animate().cancel()
+            if (animate) dimView.animate().alpha(d).setDuration(260).start() else dimView.alpha = d
+        }
+        if (s.off != offTarget || !animate) {
+            offTarget = s.off
+            offView.animate().cancel()
+            if (s.off) {
+                // No fade-in: once unsafe is reported this must cover the video immediately.
+                offView.visibility = View.VISIBLE
+                offView.alpha = 1f
+            } else if (animate && offView.visibility == View.VISIBLE) {
+                offView.animate().alpha(0f).setDuration(300).withEndAction { offView.visibility = View.GONE }.start()
+            } else { offView.alpha = 0f; offView.visibility = View.GONE }
         }
         val (txt, col) = when {
             s.off -> "قريب جدًا" to RED
-            s.dim > 0.05f -> "ابعد شوية عن الشاشة" to AMBER
+            s.lowLight -> "الضوء واطي" to AMBER
+            s.dim > 0f -> "ابعد شوية عن الشاشة" to AMBER
             else -> "المسافة آمنة" to TEAL
         }
-        dock.visibility = if (s.off || panelOpen) View.GONE else View.VISIBLE
-        statusCard.visibility = if (s.off || collapsed) View.GONE else View.VISIBLE
+        applyDock()
         lowLightChip.visibility = if (s.lowLight && !s.off) View.VISIBLE else View.GONE
         offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())

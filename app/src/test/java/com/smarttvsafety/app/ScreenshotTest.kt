@@ -14,7 +14,7 @@ class ScreenshotTest {
         theme = "android:Theme.Material.NoActionBar",
     )
 
-    private fun ui(mode: Mode, state: UiState, panel: Boolean = false): View {
+    private fun ui(mode: Mode, state: UiState, panel: Boolean = false, menu: Boolean = false): View {
         val ctx = paparazzi.context
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
@@ -22,6 +22,7 @@ class ScreenshotTest {
         val s = ScreenUi(ctx, fakeVideo)
         s.setMode(mode); s.render(state, animate = false)
         if (panel) s.onSettingsToggle()
+        if (menu) s.onMenuToggle()
         return s.root
     }
     @Test fun safe() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 58, true, null, 0.4f)))
@@ -36,4 +37,5 @@ class ScreenshotTest {
         paparazzi.snapshot(s.root)
     }
     @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
+    @Test fun menu() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0f, false, 58, true, "طفل (87%)", 0.4f), menu = true))
 }

@@ -1,8 +1,16 @@
+<p align="center">
+  <img src="docs/brand/banner.png" alt="Smart TV Safety · تي في سيفتي" width="100%">
+</p>
+
 # Smart TV Safety · تي في سيفتي
 
-A free, open-source Android app that turns a tablet into a TV that watches the distance. It plays a video full screen, and
-when someone sits too close the screen dims in steps and finally switches off. Two modes: **children only**
-(an on-device age estimate decides who counts) or **everyone**.
+<p align="center">
+  <img src="docs/brand/icon.png" alt="Smart TV Safety icon" width="84">
+</p>
+
+A free, open-source Android app that turns a tablet into a TV that watches the distance. It plays a video full
+screen, and when someone sits too close the screen dims in steps and finally switches off. Two modes: **children
+only** (an on-device age estimate decides who counts) or **everyone**.
 
 **[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · 106 MB ·
 Android 8.0+ · front camera · landscape tablet
@@ -10,15 +18,59 @@ Android 8.0+ · front camera · landscape tablet
 > **Experimental. Not tested on a device.** Nobody has run this on a physical tablet yet, so treat it as a
 > prototype to try, not a finished product. It is not a safety guarantee.
 
-| Safe | Dimming | Screen off |
-|---|---|---|
-| <img src="docs/screenshots/safe.png" width="280" alt="Safe distance"> | <img src="docs/screenshots/dim.png" width="280" alt="Dimming"> | <img src="docs/screenshots/off.png" width="280" alt="Screen off"> |
+## The screens
 
-| Settings | Update available |
-|---|---|
-| <img src="docs/screenshots/settings.png" width="280" alt="Settings"> | <img src="docs/screenshots/update.png" width="280" alt="Update available"> |
+### Safe distance
 
+The video plays full screen. A card at the bottom shows the live distance from the front camera and how much the
+screen is dimmed right now: **المسافة آمنة** (distance safe) in teal, `58 cm`, `0%` dimming. The mode switch sits in
+the same card, so a parent can flip between everyone and children only without leaving the video. The only other
+control is **إعدادات** (settings) in the corner.
 
+<p align="center">
+  <img src="docs/screenshots/safe.png" alt="Safe distance: gauge at 58 cm, no dimming, mode switch" width="900">
+</p>
+
+### Too close: the screen dims
+
+Cross the threshold and the card turns amber, the ring turns amber with it, and the headline changes to
+**ابعد شوية عن الشاشة** (move a little away from the screen). Here the face is at `29 cm`, the overlay is at `46%`,
+and the children-only mode shows what the age estimate saw: `طفل (87%)`, a child at 87% confidence.
+
+<p align="center">
+  <img src="docs/screenshots/dim.png" alt="Dimming: 29 cm, 46% overlay, child at 87%" width="900">
+</p>
+
+### Screen off
+
+Closer still and the app covers the video with a black screen, pauses playback and shows **الشاشة اتقفلت**
+(the screen is off) with the distance it wants you back at: `≈ 21 cm`. It never touches the tablet's power or
+brightness settings, so the moment you move back the video returns where it stopped.
+
+<p align="center">
+  <img src="docs/screenshots/off.png" alt="Screen off view with a power icon and the distance to move back to" width="900">
+</p>
+
+### Settings
+
+A single panel, built for a TV remote or a finger: the **sensitivity** slider (`يمين = يتقفل من بعيد أكتر`, right
+means it switches off from farther away), **اختار فيديو من التابلت** to pick a local file, **فيديو تجريبي** for the
+built-in demo clip, **إخفاء الأزرار** to hide the on-screen controls, and **دور على تحديث** to check GitHub
+Releases. With no face in frame the gauge reads `--` and the card says **مفيش وش ظاهر** (no face visible) instead
+of showing a stale number.
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="Settings panel: sensitivity slider, video picker, demo clip, hide buttons, check for update" width="900">
+</p>
+
+### Updates from inside the app
+
+The app checks GitHub Releases and offers the new version in place, with the one-time Android install permission
+explained before the button: **نزّل وثبّت** (download and install) or **بعدين** (later).
+
+<p align="center">
+  <img src="docs/screenshots/update.png" alt="In-app update dialog with download and install buttons" width="900">
+</p>
 
 The pictures above are renders of the app's UI code over a placeholder background with example numbers, not
 device captures. Distance and age are estimates: the age model was checked on a set of 48 images (15 of 15

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The three tabs that used to run across the top (settings / everyone / children only) are now one small arrow button in the corner. Tap it for a short menu with the same three choices, the active mode highlighted. The screen keeps the width they were taking.
+- Mobile first: on a narrow screen the status message sits above the gauge instead of beside it, the settings buttons stack instead of running off the edge, the panel and the dock never get wider than the screen, and the settings panel covers the safe-distance bar while it is open.
+- Text and numbers are a little larger (status, distance gauge, menu rows).
 - The sensitivity can now be typed as an exact number in the box next to the slider. The slider and the box are the same setting: 0.60 to 1.60 in steps of 0.01, clamped to that range, saved under the same key as before, so a saved value keeps its meaning. Arabic-Indic digits and a comma decimal separator are accepted.
 - The number snaps to the slider's own step (0.01), so the box and the slider can never show different values.
 - New pure helpers on ProximityController (range, slider stop to value and back, parse, format) with 9 unit tests.

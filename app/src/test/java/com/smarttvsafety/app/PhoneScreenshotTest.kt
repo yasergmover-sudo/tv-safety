@@ -7,10 +7,17 @@ import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
 import org.junit.Test
 
-/** The same screens at phone size, because that is where he opens the app. */
+/** The same screens at phone size, in landscape, because the app is locked to sensorLandscape. */
 class PhoneScreenshotTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_5.copy(softButtons = false),
+        // A 1080p phone held sideways: 1920x1080 at 420dpi is 731x411dp. The app is locked to
+        // sensorLandscape, so the render has to be landscape too.
+        deviceConfig = DeviceConfig.NEXUS_5.copy(
+            screenWidth = 1920,
+            screenHeight = 1080,
+            orientation = com.android.resources.ScreenOrientation.LANDSCAPE,
+            softButtons = false,
+        ),
         theme = "android:Theme.Material.NoActionBar",
     )
 

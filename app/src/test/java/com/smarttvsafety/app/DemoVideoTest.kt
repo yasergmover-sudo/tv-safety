@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -39,6 +40,8 @@ class DemoVideoTest {
     }
 
     @Test fun demo() {
+        // Deliberate local video exports only. The generated frames are not golden fixtures.
+        assumeTrue(System.getenv("TV_SAFETY_RENDER_DEMO") == "1")
         val ctx = paparazzi.context
         val video = FakeVideo(ctx)
         val ui = ScreenUi(ctx, video)

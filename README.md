@@ -96,6 +96,8 @@ Enter the keystore password at the prompt, not on the command line. Confirm the 
 `.github/workflows/build.yml` runs the tests and the release build on every push and uploads the unsigned APK as
 a workflow artifact.
 
+To export the optional simulated demo frames locally, run `TV_SAFETY_RENDER_DEMO=1 gradle :app:recordPaparazziDebug`. Those generated frames are not release golden fixtures.
+
 ## More
 
 - [SPEC.md](SPEC.md) — how the detection and the dimming work, and where they stop being accurate.

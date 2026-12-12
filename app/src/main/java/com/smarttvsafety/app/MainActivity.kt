@@ -71,7 +71,8 @@ class MainActivity : AppCompatActivity() {
         ui = ScreenUi(this, video)
         ui.setMode(mode)
         ui.onModeSelected { setMode(it); pokeControls() }
-        ui.onGear { ui.onSettingsToggle(); ui.setSensitivityText(controller.sensitivity, force = true); pokeControls(30000) }
+        ui.onMenuButton { ui.onMenuToggle(); pokeControls(30000) }
+        ui.onMenuSettings { ui.onSettingsToggle(); ui.setSensitivityText(controller.sensitivity, force = true); pokeControls(30000) }
         ui.setDockCollapsed(prefs.getBoolean("dock_collapsed", false), animate = false)
         ui.onDockToggle { c ->
             prefs.edit().putBoolean("dock_collapsed", c).apply()

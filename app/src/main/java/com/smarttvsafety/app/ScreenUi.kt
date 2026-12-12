@@ -7,9 +7,15 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
 /** What the screen should show. Pure data so the UI can be rendered in tests. */
@@ -36,7 +42,7 @@ class GaugeView(ctx: Context) : View(ctx) {
         val r = RectF(sw / 2, sw / 2, w - sw / 2, w - sw / 2)
         c.drawArc(r, 135f, 270f, false, track)
         if (progress > 0.01f) c.drawArc(r, 135f, 270f * progress.coerceIn(0f, 1f), false, arc)
-        t1.textSize = w * 0.30f; t2.textSize = w * 0.14f
+        t1.textSize = w * 0.34f; t2.textSize = w * 0.16f
         c.drawText(big, w / 2, w * 0.54f, t1)
         c.drawText(small, w / 2, w * 0.54f + w * 0.17f, t2)
     }
@@ -51,6 +57,26 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
+
+    /** Never wider than the screen: on a phone the tablet widths would run off the edge. */
+    private fun capped(preferredDp: Int, marginDp: Int = 68): Int =
+        minOf(dp(preferredDp), ctx.resources.displayMetrics.widthPixels - dp(marginDp))
+
+    /** A phone is narrow, so rows of buttons stack instead of running off the screen. */
+    private val narrow = ctx.resources.displayMetrics.widthPixels / ctx.resources.displayMetrics.density < 600f
+
+    /** A phone held sideways is short: the dock has to leave most of the height to the video. */
+    private val short = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density < 520f
+    private fun row(vararg views: View) = LinearLayout(ctx).apply {
+        orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        gravity = if (narrow) Gravity.START else Gravity.CENTER_VERTICAL
+        views.forEachIndexed { i, v ->
+            addView(v, LinearLayout.LayoutParams(-2, -2).apply {
+                if (i > 0) { if (narrow) topMargin = dp(10) else marginStart = dp(12) }
+            })
+        }
+    }
     private fun round(color: Int, r: Int, stroke: Int = 0, sw: Int = 1) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(r).toFloat(); if (stroke != 0) setStroke(dp(sw), stroke)
     }
@@ -64,6 +90,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     val root = FrameLayout(ctx).apply { setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+    private val chrome = PlaybackChrome()
+    private val topScrim = scrim(true)
+    private val bottomScrim = scrim(false)
     private val dimView = View(ctx).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
 
     // ---- off screen
@@ -91,26 +120,30 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
     }
 
-    // ---- status dock (bottom): gauge + status + mode switch
+    // ---- status dock (bottom): gauge + status. The mode switch lives in the header menu now, so the
+    // message gets the width the old tab strip used to take.
     private val gauge = GaugeView(ctx)
-    private val statusText = tv("المسافة آمنة", 34f, TEXT, true)
-    private val detailText = tv("", 19f, MUTED)
-    private val btnChild = tv("للأطفال فقط", 20f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(26), dp(13), dp(26), dp(13)) }
-    private val btnAll = tv("للجميع", 20f, TEXT, true).apply { gravity = Gravity.CENTER; setPadding(dp(26), dp(13), dp(26), dp(13)) }
-    private val seg = LinearLayout(ctx).apply {
-        layoutDirection = View.LAYOUT_DIRECTION_RTL; background = round(0x1AFFFFFF, 30, STROKE); setPadding(dp(4), dp(4), dp(4), dp(4))
-        addView(btnChild); addView(btnAll)
-    }
+    private val statusText = tv("المسافة آمنة", if (short) 30f else 36f, TEXT, true)
+    private val detailText = tv("", if (short) 18f else 21f, MUTED)
     private val statusCard = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        background = round(CARD, 40, STROKE, 2); setPadding(dp(28), dp(22), dp(36), dp(22)); elevation = dp(10).toFloat()
-        addView(gauge, LinearLayout.LayoutParams(dp(150), dp(150)).apply { marginEnd = dp(30) })
+        // Wide screen: gauge beside the message. Phone: the message gets the full width above the gauge,
+        // otherwise the Arabic wraps letter by letter in a narrow column.
+        orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = round(CARD, 40, STROKE, 2)
+        setPadding(dp(if (short) 16 else 24), dp(if (short) 14 else 20), dp(if (short) 16 else 24), dp(if (short) 14 else 20))
+        elevation = dp(10).toFloat()
+        val side = dp(if (short) 104 else if (narrow) 132 else 150)
+        val gp = LinearLayout.LayoutParams(side, side)
+        if (narrow) { gp.gravity = Gravity.CENTER_HORIZONTAL; gp.bottomMargin = dp(10) } else { gp.marginEnd = dp(30) }
+        addView(gauge, gp)
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        statusText.gravity = Gravity.START; detailText.gravity = Gravity.START
+        statusText.gravity = if (narrow) Gravity.CENTER_HORIZONTAL else Gravity.START
+        detailText.gravity = if (narrow) Gravity.CENTER_HORIZONTAL else Gravity.START
         col.addView(statusText, LinearLayout.LayoutParams(-1, -2))
         col.addView(detailText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        col.addView(seg, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(18); gravity = Gravity.START })
-        addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        if (narrow) addView(col, LinearLayout.LayoutParams(-1, -2))
+        else addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     // ---- dock: the safe-distance bar, folded away behind a small arrow
@@ -118,16 +151,41 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         gravity = Gravity.CENTER
         background = round(0xD90E1626.toInt(), 20, 0x8CFFFFFF.toInt(), 2); setPadding(dp(28), dp(6), dp(28), dp(6))
     }
-    private var collapsed = false
-    private val dock = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        addView(chevron, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })
-        addView(statusCard, LinearLayout.LayoutParams(dp(900), -2))
+    private val dock = FrameLayout(ctx).apply {
+        val arrowSize = dp(48)
+        val overlap = arrowSize / 2
+        addView(statusCard, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            topMargin = overlap
+        })
+        addView(chevron, FrameLayout.LayoutParams(arrowSize, arrowSize, Gravity.TOP or Gravity.START).apply {
+            marginStart = dp(18)
+        })
+        chevron.translationZ = dp(12).toFloat()
+        chevron.setPadding(0, 0, 0, 0)
     }
 
-    // ---- header: brand (right) + settings (left)
-    private val gear = tv("إعدادات", 19f, TEXT, true).apply {
-        gravity = Gravity.CENTER; background = round(0x33000000, 30, 0x40FFFFFF); setPadding(dp(26), dp(13), dp(26), dp(13))
+    // ---- header: brand (right) + one small arrow button (left) that opens settings and the mode.
+    // The old full-width strip of three tabs is gone; on a phone it ate the whole top of the screen.
+    private fun menuRow(t: String) = tv(t, if (short) 20f else 22f, TEXT, true).apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPadding(dp(22), dp(if (short) 10 else 15), dp(22), dp(if (short) 10 else 15))
+    }
+    private val menuSettings = menuRow("إعدادات")
+    private val btnAll = menuRow("للجميع")
+    private val btnChild = menuRow("للأطفال فقط")
+    private val menuBtn = tv("\u25BE", 22f, TEXT, true).apply {
+        gravity = Gravity.CENTER
+        background = round(0x33000000, 30, 0x40FFFFFF)
+        setPadding(dp(16), dp(2), dp(16), dp(2))
+        contentDescription = "الإعدادات والوضع"
+    }
+    private val menuCard = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = round(0xF20E1626.toInt(), 26, STROKE, 2); setPadding(dp(8), dp(8), dp(8), dp(8))
+        visibility = View.GONE; elevation = dp(12).toFloat()
+        addView(menuSettings, LinearLayout.LayoutParams(-1, -2))
+        addView(btnAll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        addView(btnChild, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
     }
     private val topBar = FrameLayout(ctx).apply {
         val brand = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
@@ -135,29 +193,58 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         brand.addView(logo, LinearLayout.LayoutParams(dp(52), dp(52)))
         brand.addView(tv("  Smart TV Safety", 24f, TEXT, true).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) })
         addView(brand, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
-        addView(gear, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        addView(menuBtn, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
     }
 
     // ---- settings panel
     val seek = SeekBar(ctx).apply { max = 100 }
+
+    /** The same setting as the slider, typed as an exact number. 0.60 to 1.60, two decimals. */
+    val sensField = EditText(ctx).apply {
+        setText(ProximityController.formatSensitivity(1f))
+        textSize = 22f
+        setTextColor(TEXT)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = round(0x1AFFFFFF, 18, STROKE)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        maxLines = 1
+        // The number is Latin digits, so it reads left to right even inside the Arabic panel.
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        textDirection = View.TEXT_DIRECTION_LTR
+        contentDescription = "الحساسية بالظبط، من 0.60 لـ 1.60"
+    }
+    private val sensRow = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(seek, LinearLayout.LayoutParams(0, dp(46), 1f))
+        addView(sensField, LinearLayout.LayoutParams(dp(120), dp(46)).apply { marginStart = dp(12) })
+    }
     private val btnDemo = pill("فيديو تجريبي")
     private val btnPick = pill("اختار فيديو من التابلت")
     private val btnHide = pill("إخفاء الأزرار")
     private val btnCheck = pill("دوّر على تحديث")
     private val checkStatus = tv("", 17f, MUTED)
-    private fun pill(t: String) = tv(t, 19f, TEXT, true).apply { gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE); setPadding(dp(24), dp(14), dp(24), dp(14)) }
+    private fun pill(t: String) = tv(t, 19f, TEXT, true).apply {
+        gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
+        setPadding(dp(24), dp(if (short) 10 else 14), dp(24), dp(if (short) 10 else 14))
+    }
     private val panel = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL; background = round(CARD, 30, STROKE, 2); setPadding(dp(28), dp(22), dp(28), dp(24)); visibility = View.GONE
+        orientation = LinearLayout.VERTICAL; background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
+        setPadding(dp(24), dp(20), dp(24), dp(22)); visibility = View.GONE
         addView(tv("الحساسية", 22f, TEXT, true))
-        addView(seek, LinearLayout.LayoutParams(dp(460), dp(46)))
-        addView(tv("يمين = يتقفل من بعيد أكتر", 17f, MUTED))
-        val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        r.addView(btnDemo); r.addView(View(ctx), LinearLayout.LayoutParams(dp(12), 1)); r.addView(btnPick)
-        addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
-        addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
-        val r2 = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL }
-        r2.addView(btnCheck); r2.addView(checkStatus, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(14) })
-        addView(r2, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        addView(sensRow, LinearLayout.LayoutParams(-1, -2))
+        addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 18f, MUTED))
+        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 10 else 16) })
+        if (short) {
+            // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
+            addView(row(btnHide, btnCheck), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            addView(checkStatus, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        } else {
+            addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        }
     }
 
     // ---- update card (centre)
@@ -170,7 +257,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         orientation = LinearLayout.VERTICAL; background = round(0xF20E1626.toInt(), 32, STROKE, 2); visibility = View.GONE
         setPadding(dp(36), dp(30), dp(36), dp(30)); elevation = dp(14).toFloat()
         addView(updTitle)
-        addView(updNotes, LinearLayout.LayoutParams(dp(520), -2).apply { topMargin = dp(12) })
+        addView(updNotes, LinearLayout.LayoutParams(capped(520), -2).apply { topMargin = dp(12) })
         addView(updStatus, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         r.addView(updBtnInstall); r.addView(View(ctx), LinearLayout.LayoutParams(dp(14), 1)); r.addView(updBtnLater)
@@ -193,24 +280,74 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     init {
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        root.addView(scrim(true), FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
-        root.addView(scrim(false), FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
+        root.addView(topScrim, FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
+        root.addView(bottomScrim, FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
         root.addView(dimView, FrameLayout.LayoutParams(-1, -1))
         root.addView(offView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
+        root.addView(dock, FrameLayout.LayoutParams(capped(900), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
         root.addView(lowLightChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(96); rightMargin = dp(34) })
-        root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(100); marginStart = dp(34) })
+        root.addView(panel, FrameLayout.LayoutParams(capped(648), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
+        root.addView(menuCard, FrameLayout.LayoutParams(capped(240, 100), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 62 else 96); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(100) })
     }
 
     // ---- API
-    fun onModeSelected(cb: (Mode) -> Unit) { btnChild.setOnClickListener { cb(Mode.CHILD_ONLY) }; btnAll.setOnClickListener { cb(Mode.ALL) } }
+    fun onModeSelected(cb: (Mode) -> Unit) {
+        btnChild.setOnClickListener { cb(Mode.CHILD_ONLY); hideMenu() }
+        btnAll.setOnClickListener { cb(Mode.ALL); hideMenu() }
+    }
+    fun onMenuButton(cb: () -> Unit) = menuBtn.setOnClickListener { cb() }
+    fun onMenuToggle() {
+        val open = menuCard.visibility != View.VISIBLE
+        menuCard.visibility = if (open) View.VISIBLE else View.GONE
+        if (open) menuCard.bringToFront()
+    }
+    fun hideMenu() { menuCard.visibility = View.GONE }
+    fun menuShown() = menuCard.visibility == View.VISIBLE
+    fun onMenuSettings(cb: () -> Unit) = menuSettings.setOnClickListener { hideMenu(); cb() }
     fun onDemo(cb: () -> Unit) = btnDemo.setOnClickListener { cb() }
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
-    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { cb() } }
-    fun onSettingsToggle() { panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { sensField.clearFocus(); hideMenu(); cb() } }
+    /** The panel is a sheet: while it is open the safe-distance bar steps aside instead of peeking out from behind. */
+    fun onSettingsToggle() {
+        val open = panel.visibility != View.VISIBLE
+        panel.visibility = if (open) View.VISIBLE else View.GONE
+        chrome.settingsOpen = open
+        applyDock()
+        if (!open) { sensField.clearFocus(); hideKeyboard() }
+    }
+
+    /** Puts a value in the number field. Never overwrites what he is typing, unless force is set. */
+    fun setSensitivityText(v: Float, force: Boolean = false) {
+        if (!force && sensField.hasFocus()) return
+        val t = ProximityController.formatSensitivity(v)
+        if (sensField.text.toString() != t) sensField.setText(t)
+    }
+
+    /**
+     * Typing an exact sensitivity. commit = he pressed done, tapped elsewhere or left the field;
+     * the live call is every keystroke, so the slider follows while he types.
+     */
+    fun onSensitivityTyped(cb: (text: String, commit: Boolean) -> Unit) {
+        sensField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { cb(s?.toString() ?: "", false) }
+        })
+        sensField.setOnEditorActionListener { _, actionId, event ->
+            val done = actionId == EditorInfo.IME_ACTION_DONE ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            if (done) { cb(sensField.text.toString(), true); sensField.clearFocus(); true } else false
+        }
+        sensField.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) cb(sensField.text.toString(), true) }
+    }
+
+    fun hideKeyboard() {
+        (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(sensField.windowToken, 0)
+    }
     fun onCheck(cb: () -> Unit) = btnCheck.setOnClickListener { cb() }
     fun setCheckStatus(t: String) { checkStatus.text = t }
     fun showUpdate(version: String, notes: String, status: String = "", canInstall: Boolean = true) {
@@ -223,38 +360,68 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun updateShown() = updateCard.visibility == View.VISIBLE
     fun onUpdateInstall(cb: () -> Unit) = updBtnInstall.setOnClickListener { cb() }
     fun onUpdateLater(cb: () -> Unit) = updBtnLater.setOnClickListener { cb() }
-    fun onGear(cb: () -> Unit) = gear.setOnClickListener { cb() }
 
-    /** The small arrow on the safe-distance bar: one tap folds the bar away, the next brings it back. */
+    /** The handle sits on the card's leading edge. It folds only the idle card, never an alert. */
     fun onDockToggle(cb: (Boolean) -> Unit) {
-        chevron.setOnClickListener { val c = !collapsed; setDockCollapsed(c); cb(c) }
+        chevron.setOnClickListener {
+            if (chrome.dockCanToggle) {
+                val collapse = !chrome.dockCollapsed
+                setDockCollapsed(collapse)
+                cb(collapse)
+            }
+        }
     }
     fun setDockCollapsed(c: Boolean, animate: Boolean = true) {
-        collapsed = c
-        chevron.text = if (c) "\u25B4" else "\u25BE"
-        chevron.contentDescription = if (c) "افتح شريط المسافة الآمنة" else "اخفي شريط المسافة الآمنة"
-        statusCard.animate().cancel()
-        if (!animate) {
-            statusCard.alpha = if (c) 0f else 1f
-            statusCard.visibility = if (c) View.GONE else View.VISIBLE
-        } else {
-            statusCard.animate().alpha(if (c) 0f else 1f).setDuration(180)
-                .withEndAction { statusCard.visibility = if (c) View.GONE else View.VISIBLE }
-                .also { if (!c) statusCard.visibility = View.VISIBLE }.start()
+        chrome.dockCollapsed = c
+        applyDock()
+        if (!c) hideMenu()
+        if (animate && chrome.dockExpanded) {
+            statusCard.alpha = .72f
+            statusCard.animate().alpha(1f).setDuration(180).start()
         }
-        // Reopening the bar brings the mode switch back for a moment; MainActivity re-arms the auto-hide.
-        if (!c) { seg.visibility = View.VISIBLE; seg.alpha = 1f }
     }
-    fun dockCollapsed() = collapsed
-    fun dockBarVisible() = statusCard.visibility == View.VISIBLE
+    private fun applyDock() {
+        dock.visibility = if (chrome.dockVisible) View.VISIBLE else View.GONE
+        statusCard.visibility = if (chrome.dockExpanded) View.VISIBLE else View.GONE
+        chevron.visibility = if (chrome.dockCanToggle) View.VISIBLE else View.GONE
+        chevron.text = if (chrome.dockCollapsed) "\u25B4" else "\u25BE"
+        chevron.contentDescription = if (chrome.dockCollapsed) "افتح شريط المسافة الآمنة" else "اخفي شريط المسافة الآمنة"
+    }
+    fun dockCollapsed() = chrome.dockCollapsed
+    fun dockBarVisible() = chrome.dockExpanded
+    fun dockHandleVisible() = chrome.dockCanToggle
     fun dimAlpha() = dimView.alpha
     fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
-    fun showControls(show: Boolean) {
-        topBar.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { topBar.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) topBar.visibility = View.VISIBLE }.start()
-        seg.animate().alpha(if (show) 1f else 0f).setDuration(250).withEndAction { seg.visibility = if (show) View.VISIBLE else View.GONE }.also { if (show) seg.visibility = View.VISIBLE }.start()
-        if (!show) panel.visibility = View.GONE
+    private var chromeTarget = true
+    private fun applyHeader(animate: Boolean) {
+        val show = chrome.controlsVisible
+        if (animate && show == chromeTarget) return
+        chromeTarget = show
+        for (view in listOf(topBar, topScrim, bottomScrim)) {
+            view.animate().cancel()
+            if (!animate) {
+                view.alpha = if (show) 1f else 0f
+                view.visibility = if (show) View.VISIBLE else View.GONE
+            } else {
+                if (show) view.visibility = View.VISIBLE
+                view.animate().alpha(if (show) 1f else 0f).setDuration(250)
+                    .withEndAction { if (!show) view.visibility = View.GONE }.start()
+            }
+        }
+    }
+    private fun closePanels() {
+        panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
+        if (sensField.hasFocus()) { sensField.clearFocus(); hideKeyboard() }
+    }
+    fun showControls(show: Boolean, animate: Boolean = true) {
+        chrome.controlsRequested = show
+        if (!show) closePanels()
+        applyHeader(animate)
+        applyDock()
     }
     fun controlsVisible() = topBar.visibility == View.VISIBLE
+    fun scrimsVisible() = topScrim.visibility == View.VISIBLE || bottomScrim.visibility == View.VISIBLE
+    fun safetyScreenVisible() = offView.visibility == View.VISIBLE
     fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
     fun lowLightShown() = lowLightChip.visibility == View.VISIBLE
 
@@ -264,20 +431,36 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         style(btnChild, m == Mode.CHILD_ONLY); style(btnAll, m == Mode.ALL)
     }
 
+    private var offTarget = false
+    private var dimTarget = 0f
     fun render(s: UiState, animate: Boolean = true) {
+        chrome.update(s.off, s.dim, s.lowLight)
+        if (s.off && !offTarget) closePanels()
+        applyHeader(animate && !s.off)
         val d = if (s.off) 0f else s.dim
-        if (animate) dimView.animate().alpha(d).setDuration(260).start() else dimView.alpha = d
-        if (s.off) { offView.visibility = View.VISIBLE; if (animate) offView.animate().alpha(1f).setDuration(380).start() else offView.alpha = 1f }
-        else if (offView.visibility == View.VISIBLE) {
-            if (animate) offView.animate().alpha(0f).setDuration(300).withEndAction { offView.visibility = View.GONE }.start() else { offView.alpha = 0f; offView.visibility = View.GONE }
+        if (d != dimTarget || !animate) {
+            dimTarget = d
+            dimView.animate().cancel()
+            if (animate) dimView.animate().alpha(d).setDuration(260).start() else dimView.alpha = d
+        }
+        if (s.off != offTarget || !animate) {
+            offTarget = s.off
+            offView.animate().cancel()
+            if (s.off) {
+                // No fade-in: once unsafe is reported this must cover the video immediately.
+                offView.visibility = View.VISIBLE
+                offView.alpha = 1f
+            } else if (animate && offView.visibility == View.VISIBLE) {
+                offView.animate().alpha(0f).setDuration(300).withEndAction { offView.visibility = View.GONE }.start()
+            } else { offView.alpha = 0f; offView.visibility = View.GONE }
         }
         val (txt, col) = when {
             s.off -> "قريب جدًا" to RED
-            s.dim > 0.05f -> "ابعد شوية عن الشاشة" to AMBER
+            s.lowLight -> "الضوء واطي" to AMBER
+            s.dim > 0f -> "ابعد شوية عن الشاشة" to AMBER
             else -> "المسافة آمنة" to TEAL
         }
-        dock.visibility = if (s.off) View.GONE else View.VISIBLE
-        statusCard.visibility = if (s.off || collapsed) View.GONE else View.VISIBLE
+        applyDock()
         lowLightChip.visibility = if (s.lowLight && !s.off) View.VISIBLE else View.GONE
         offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())

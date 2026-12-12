@@ -36,7 +36,7 @@ children flagged, 0 of 33 adults), a small offline sample rather than a measure 
 - If the camera loses the face (someone walked away, or a face is so close it fills the frame) the app
   holds the last state for 2 seconds, then eases back to normal over a few seconds.
 - **Low-light warning**: in a dark room the camera may not see a face at all. When the scene stays dark and no face is found for a few seconds, a small amber chip says the protection may not be working, so the screen never looks protected while it is blind.
-- Sensitivity setting, hide-the-controls option, and a guard for slow devices.
+- Sensitivity setting: drag the slider or type the exact number (0.60 to 1.60). Also a hide-the-controls option and a guard for slow devices.
 - Checks GitHub Releases for a newer version and installs it from inside the app.
 
 ## Install
@@ -45,7 +45,9 @@ children flagged, 0 of 33 adults), a small offline sample rather than a measure 
 2. Open the file. Android asks once to allow installs from this app or browser.
 3. Install, open, and grant the camera permission.
 
-Every release is signed with the same key, so a new version installs over the old one.
+**One-time migration for users of 0.4.5 and earlier:** 0.4.6 starts a new signing line. Android does not install it over a copy signed with the previous key. Uninstall the old copy, then install the signed 0.4.6 APK once and set up your preferences again. Later releases using the new key can download from inside the app and open the standard Android installer.
+
+An in-place update needs the same signing certificate as the installed copy. If Android rejects a release because it is signed with a different key, do not uninstall until you have read that release's migration notes. Uninstalling removes the saved app settings and video selection.
 
 There is also a one-page Arabic site with the same download button: <https://yasergmover-sudo.github.io/tv-safety/>
 
@@ -73,8 +75,23 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 gradle :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. Sign it with zipalign and apksigner using your
-own key.
+Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. The CI build artifact is unsigned; do not attach it to a public release.
+
+### Sign and verify a release
+
+Keep an encrypted copy of the release keystore in owner-only storage, with a second backup if possible. Keep its password separately in a password manager. Never put either into Git, release assets, or a message. Before releasing an update, compare its certificate SHA-256 to an APK downloaded from the prior release on the same signing line. A new key is not a substitute for a lost key on an existing installation.
+
+```bash
+zipalign -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+apksigner sign --ks /secure/path/to/release.p12 --ks-key-alias tv-safety-release \
+  --out SmartTVSafety-universal.apk aligned.apk
+apksigner verify --print-certs SmartTVSafety-universal.apk
+aapt2 dump badging SmartTVSafety-universal.apk
+```
+
+For CI signing, a repository admin sets up the `android-release` environment with deployments restricted to the default branch and owner review. Set the secrets `ANDROID_RELEASE_KEYSTORE_B64` (Base64 of the encrypted PKCS#12 file) and `ANDROID_RELEASE_KEYSTORE_PASSWORD`, and set `ANDROID_RELEASE_CERT_SHA256` to the public certificate SHA-256 without colons. Run **Sign release APK** manually from the default branch. The signing job does not run on pull requests and it produces an artifact, not a public release. GitHub cannot return stored secret values; keep a recoverable encrypted original outside GitHub.
+
+Enter the keystore password at the prompt, not on the command line. Confirm the package remains `com.yasser.tvdim` and both version values have advanced. Attach the signed APK to a stable GitHub release and verify the `/releases/latest` result lists that asset before telling users to update.
 
 `.github/workflows/build.yml` runs the tests and the release build on every push and uploads the unsigned APK as
 a workflow artifact.

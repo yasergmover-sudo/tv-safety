@@ -73,6 +73,13 @@ class ModesTest {
 }
 
 class UpdateLogicTest {
+    @org.junit.Test fun sameSignerIsRequired() {
+        org.junit.Assert.assertTrue(UpdateLogic.matchesInstalledSigner(setOf("release"), setOf("release")))
+        org.junit.Assert.assertFalse(UpdateLogic.matchesInstalledSigner(setOf("old"), setOf("new")))
+        org.junit.Assert.assertFalse(UpdateLogic.matchesInstalledSigner(setOf("release"), setOf("release", "other")))
+        org.junit.Assert.assertFalse(UpdateLogic.matchesInstalledSigner(emptySet(), emptySet()))
+    }
+
     @org.junit.Test fun newerOnly() {
         org.junit.Assert.assertTrue(UpdateLogic.isNewer("v0.4.3", "0.4.2"))
         org.junit.Assert.assertTrue(UpdateLogic.isNewer("0.10.0", "0.9.9"))

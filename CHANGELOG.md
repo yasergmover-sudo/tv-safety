@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.6 (versionCode 11)
+- A landscape startup animation with a champagne wordmark. It is skippable and does not delay camera setup; the first reported proximity or low-light warning overrides it.
+- The header and both dark fades hide together. The idle distance dock hides with them; dimming and low-light warnings bring the dock back even if it was collapsed. A screen-off warning takes over the whole view. The dock handle sits on the card edge.
+- Phones keep the landscape layout.
+- The three tabs that used to run across the top (settings / everyone / children only) are now one small arrow button in the corner. Tap it for a short menu with the same three choices, the active mode highlighted. The screen keeps the width they were taking.
+- Mobile first: on a narrow screen the status message sits above the gauge instead of beside it, the settings buttons stack instead of running off the edge, the panel and the dock never get wider than the screen, and the settings panel covers the safe-distance bar while it is open.
+- Text and numbers are a little larger (status, distance gauge, menu rows).
+- The sensitivity can now be typed as an exact number in the box next to the slider. The slider and the box are the same setting: 0.60 to 1.60 in steps of 0.01, clamped to that range, saved under the same key as before, so a saved value keeps its meaning. Arabic-Indic digits and a comma decimal separator are accepted.
+- The number snaps to the slider's own step (0.01), so the box and the slider can never show different values.
+- New pure helpers on ProximityController (range, slider stop to value and back, parse, format) with 9 unit tests.
+
 ## 0.4.5 (versionCode 10)
 - Low-light warning: when the room is dark and the camera cannot see a face, a small amber chip appears in the top corner saying the protection may not be working. Before this the app looked like it was protecting the screen while it was blind.
 - Brightness is measured from the camera frames themselves (average luma of the Y plane), not from the video and not from the UI.

@@ -54,9 +54,10 @@ class MainActivity : AppCompatActivity() {
     private var classifierError: String? = null
     private val slowGuard = SlowGuard()
     @Volatile private var mode = Mode.ALL
-    private var videoWasPlaying = true
     private val hideRunnable = Runnable { ui.showControls(false) }
     private var lastOff = false
+    private var artwork: StartupArtwork? = null
+    @Volatile private var launchSafetyPending = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -71,12 +72,13 @@ class MainActivity : AppCompatActivity() {
         ui = ScreenUi(this, video)
         ui.setMode(mode)
         ui.onModeSelected { setMode(it); pokeControls() }
-        ui.onGear { ui.onSettingsToggle(); pokeControls(30000) }
+        ui.onMenuButton { ui.onMenuToggle(); pokeControls(30000) }
+        ui.onMenuSettings { ui.onSettingsToggle(); ui.setSensitivityText(controller.sensitivity, force = true); pokeControls(30000) }
         ui.setDockCollapsed(prefs.getBoolean("dock_collapsed", false), animate = false)
         ui.onDockToggle { c ->
             prefs.edit().putBoolean("dock_collapsed", c).apply()
             handler.removeCallbacks(hideRunnable)
-            if (!c) handler.postDelayed(hideRunnable, 6000)
+            pokeControls()
         }
         ui.onHide { ui.showControls(false) }
         ui.onDemo { playUri(demoUri()) }
@@ -88,30 +90,87 @@ class MainActivity : AppCompatActivity() {
         ui.onCheck { checkForUpdate(manual = true) }
         ui.onUpdateLater { ui.hideUpdate() }
         ui.onUpdateInstall { startUpdateInstall() }
-        ui.seek.progress = ((controller.sensitivity - 0.6f) / 1.0f * 100).toInt()
+        ui.seek.progress = ProximityController.progressFromSensitivity(controller.sensitivity)
+        ui.setSensitivityText(controller.sensitivity, force = true)
         ui.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) {
-                controller.sensitivity = ProximityController.clampSensitivity(0.6f + p / 100f)
-                prefs.edit().putFloat("sens", controller.sensitivity).apply()
+                saveSensitivity(ProximityController.sensitivityFromProgress(p))
             }
-            override fun onStartTrackingTouch(sb: SeekBar) { handler.removeCallbacks(hideRunnable) }
+            override fun onStartTrackingTouch(sb: SeekBar) {
+                handler.removeCallbacks(hideRunnable)
+                // Touching the slider makes it the one he is setting: the field commits what he typed, then follows.
+                ui.sensField.clearFocus()
+            }
             override fun onStopTrackingTouch(sb: SeekBar) { pokeControls(30000) }
         })
+        ui.onSensitivityTyped { text, commit ->
+            // Typing takes longer than the auto-hide delay, so keep the controls up while he is in the field.
+            handler.removeCallbacks(hideRunnable)
+            handler.postDelayed(hideRunnable, 60000)
+            val typed = ProximityController.parseSensitivity(text)
+            if (typed == null) {
+                // Not a number yet: leave what he is typing alone, and put the real value back when he stops.
+                if (commit) ui.setSensitivityText(controller.sensitivity, force = true)
+            } else {
+                saveSensitivity(typed)
+                if (commit) ui.setSensitivityText(typed, force = true)
+            }
+            if (commit) ui.hideKeyboard()
+        }
         setContentView(ui.root)
         ui.render(UiState(), animate = false)
         pokeControls()
 
-        video.setOnPreparedListener { it.isLooping = true }
+        video.setOnPreparedListener {
+            it.isLooping = true
+            // A prepared callback arriving after an unsafe result must not start playback beneath it.
+            if (lastOff) video.pause()
+        }
         val saved = prefs.getString("uri", null)
         playUri(if (saved != null) Uri.parse(saved) else demoUri())
 
-        if (mode == Mode.CHILD_ONLY) executor.execute { ensureClassifier() }
+        val cameraGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (cameraGranted) {
+            startCamera()
+            // The startup artwork never gates camera bind, analysis, or video. Do not mask a permission prompt.
+            if (savedInstanceState == null && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                val overlay = StartupArtwork(this)
+                artwork = overlay
+                overlay.onDismiss = ::dismissArtwork
+                ui.root.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
+                overlay.start()
+            }
+        } else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
         checkForUpdate(manual = false)
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
-        else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
+    }
+
+    private fun dismissArtwork() {
+        launchSafetyPending = false
+        artwork?.let { view ->
+            artwork = null
+            view.onDismiss = null
+            ui.root.removeView(view)
+        }
+    }
+
+    override fun onStop() {
+        dismissArtwork()
+        super.onStop()
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * The one place that writes the setting: the slider, the number field and the saved value can never drift
+     * apart. The value is snapped to a slider stop, saved under the same "sens" key as before.
+     */
+    private fun saveSensitivity(v: Float) {
+        val s = ProximityController.quantizeSensitivity(v)
+        controller.sensitivity = s
+        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putFloat("sens", s).apply()
+        ui.seek.progress = ProximityController.progressFromSensitivity(s)
+        ui.setSensitivityText(s)
+    }
     private fun pokeControls(ms: Long = 6000) {
         ui.showControls(true); handler.removeCallbacks(hideRunnable); handler.postDelayed(hideRunnable, ms)
     }
@@ -186,8 +245,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun playUri(u: Uri) {
         getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putString("uri", u.toString()).apply()
-        try { video.setVideoURI(u); video.start() } catch (e: Exception) {
-            Toast.makeText(this, "مش قادر أشغل الفيديو ده", Toast.LENGTH_LONG).show(); video.setVideoURI(demoUri()); video.start()
+        try { video.setVideoURI(u); if (!lastOff) video.start() } catch (e: Exception) {
+            Toast.makeText(this, "مش قادر أشغل الفيديو ده", Toast.LENGTH_LONG).show(); video.setVideoURI(demoUri()); if (!lastOff) video.start()
         }
     }
 
@@ -208,15 +267,15 @@ class MainActivity : AppCompatActivity() {
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            val provider = future.get()
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setTargetResolution(android.util.Size(640, 480)).build()
             analysis.setAnalyzer(executor) { proxy -> analyze(proxy) }
             try {
+                val provider = future.get()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-            } catch (e: Exception) { ui.showNotice("الكاميرا الأمامية مش شغالة") }
+            } catch (e: Exception) { dismissArtwork(); ui.showNotice("الكاميرا الأمامية مش شغالة") }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -233,6 +292,14 @@ class MainActivity : AppCompatActivity() {
             .addOnSuccessListener(executor) { faces ->
                 val now = System.currentTimeMillis()
                 val m = mode
+                // During launch, unknown ages already count as children. Publish an unsafe result
+                // before attempting potentially slow age inference on this frame.
+                val startupFraction = if (launchSafetyPending) faces.maxOfOrNull { it.boundingBox.width().toFloat() / uprightW } else null
+                if (startupFraction != null && controller.isInitiallyNear(startupFraction)) {
+                    val startupState = controller.update(startupFraction, now)
+                    runOnUiThread { render(startupState, startupFraction, null, false) }
+                    return@addOnSuccessListener
+                }
                 var upright: Bitmap? = null
                 val obs = ArrayList<FaceObs>()
                 var label: String? = null
@@ -318,12 +385,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(st: DimState, frac: Float?, label: String?, lowLight: Boolean) {
-        if (st.off && !lastOff) { videoWasPlaying = video.isPlaying; video.pause() }
-        else if (!st.off && lastOff && videoWasPlaying) video.start()
+        val interruptsArtwork = PlaybackChrome.Safety.from(st.off, st.dim, lowLight) != PlaybackChrome.Safety.CLEAR
+        val wasCovering = artwork != null
+        if (interruptsArtwork && wasCovering) dismissArtwork()
+        if (st.off && !lastOff) video.pause()
+        else if (!st.off && lastOff) video.start()
         lastOff = st.off
         val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
-            hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight))
+            hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight), animate = !(interruptsArtwork && wasCovering))
         ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)
     }
 

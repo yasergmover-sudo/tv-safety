@@ -59,11 +59,14 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
 
     /** Never wider than the screen: on a phone the tablet widths would run off the edge. */
-    private fun capped(preferredDp: Int, marginDp: Int = 68) =
+    private fun capped(preferredDp: Int, marginDp: Int = 68): Int =
         minOf(dp(preferredDp), ctx.resources.displayMetrics.widthPixels - dp(marginDp))
 
     /** A phone is narrow, so rows of buttons stack instead of running off the screen. */
     private val narrow = ctx.resources.displayMetrics.widthPixels / ctx.resources.displayMetrics.density < 600f
+
+    /** A phone held sideways is short: the dock has to leave most of the height to the video. */
+    private val short = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density < 520f
     private fun row(vararg views: View) = LinearLayout(ctx).apply {
         orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -117,15 +120,17 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     // ---- status dock (bottom): gauge + status. The mode switch lives in the header menu now, so the
     // message gets the width the old tab strip used to take.
     private val gauge = GaugeView(ctx)
-    private val statusText = tv("المسافة آمنة", 36f, TEXT, true)
-    private val detailText = tv("", 21f, MUTED)
+    private val statusText = tv("المسافة آمنة", if (short) 30f else 36f, TEXT, true)
+    private val detailText = tv("", if (short) 18f else 21f, MUTED)
     private val statusCard = LinearLayout(ctx).apply {
         // Wide screen: gauge beside the message. Phone: the message gets the full width above the gauge,
         // otherwise the Arabic wraps letter by letter in a narrow column.
         orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        background = round(CARD, 40, STROKE, 2); setPadding(dp(24), dp(20), dp(24), dp(20)); elevation = dp(10).toFloat()
-        val side = dp(if (narrow) 132 else 150)
+        background = round(CARD, 40, STROKE, 2)
+        setPadding(dp(if (short) 16 else 24), dp(if (short) 14 else 20), dp(if (short) 16 else 24), dp(if (short) 14 else 20))
+        elevation = dp(10).toFloat()
+        val side = dp(if (short) 104 else if (narrow) 132 else 150)
         val gp = LinearLayout.LayoutParams(side, side)
         if (narrow) { gp.gravity = Gravity.CENTER_HORIZONTAL; gp.bottomMargin = dp(10) } else { gp.marginEnd = dp(30) }
         addView(gauge, gp)
@@ -147,13 +152,14 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val dock = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
         addView(chevron, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })
-        addView(statusCard, LinearLayout.LayoutParams(capped(dp(900)), -2))
+        addView(statusCard, LinearLayout.LayoutParams(capped(900), -2))
     }
 
     // ---- header: brand (right) + one small arrow button (left) that opens settings and the mode.
     // The old full-width strip of three tabs is gone; on a phone it ate the whole top of the screen.
-    private fun menuRow(t: String) = tv(t, 22f, TEXT, true).apply {
-        gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(22), dp(15), dp(22), dp(15))
+    private fun menuRow(t: String) = tv(t, if (short) 20f else 22f, TEXT, true).apply {
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        setPadding(dp(22), dp(if (short) 10 else 15), dp(22), dp(if (short) 10 else 15))
     }
     private val menuSettings = menuRow("إعدادات")
     private val btnAll = menuRow("للجميع")
@@ -211,16 +217,25 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val btnHide = pill("إخفاء الأزرار")
     private val btnCheck = pill("دوّر على تحديث")
     private val checkStatus = tv("", 17f, MUTED)
-    private fun pill(t: String) = tv(t, 19f, TEXT, true).apply { gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE); setPadding(dp(24), dp(14), dp(24), dp(14)) }
+    private fun pill(t: String) = tv(t, 19f, TEXT, true).apply {
+        gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
+        setPadding(dp(24), dp(if (short) 10 else 14), dp(24), dp(if (short) 10 else 14))
+    }
     private val panel = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
         setPadding(dp(24), dp(20), dp(24), dp(22)); visibility = View.GONE
         addView(tv("الحساسية", 22f, TEXT, true))
         addView(sensRow, LinearLayout.LayoutParams(-1, -2))
         addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 18f, MUTED))
-        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
-        addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
-        addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 10 else 16) })
+        if (short) {
+            // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
+            addView(row(btnHide, btnCheck), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            addView(checkStatus, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        } else {
+            addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        }
     }
 
     // ---- update card (centre)
@@ -233,7 +248,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         orientation = LinearLayout.VERTICAL; background = round(0xF20E1626.toInt(), 32, STROKE, 2); visibility = View.GONE
         setPadding(dp(36), dp(30), dp(36), dp(30)); elevation = dp(14).toFloat()
         addView(updTitle)
-        addView(updNotes, LinearLayout.LayoutParams(capped(dp(520), 120), -2).apply { topMargin = dp(12) })
+        addView(updNotes, LinearLayout.LayoutParams(capped(520), -2).apply { topMargin = dp(12) })
         addView(updStatus, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         val r = LinearLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
         r.addView(updBtnInstall); r.addView(View(ctx), LinearLayout.LayoutParams(dp(14), 1)); r.addView(updBtnLater)
@@ -263,8 +278,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
         root.addView(lowLightChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(96); rightMargin = dp(34) })
-        root.addView(panel, FrameLayout.LayoutParams(capped(dp(648)), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(100); marginStart = dp(34) })
-        root.addView(menuCard, FrameLayout.LayoutParams(capped(dp(240), 120), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(96); marginStart = dp(34) })
+        root.addView(panel, FrameLayout.LayoutParams(capped(648), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
+        root.addView(menuCard, FrameLayout.LayoutParams(capped(240, 100), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 62 else 96); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(100) })
     }

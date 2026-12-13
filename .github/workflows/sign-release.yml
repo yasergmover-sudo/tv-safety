@@ -1,5 +1,9 @@
 name: Sign and publish Smart TV APK
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sign-release.yml
   workflow_dispatch:
     inputs:
       source_ref:
@@ -19,14 +23,19 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.source_ref == 'release/smart-tv-0.4.7'
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.7') ||
+        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.7 release signing')
+      )
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.7' }}
           persist-credentials: false
       - name: Record release source commit
         id: source

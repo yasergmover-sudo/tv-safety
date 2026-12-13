@@ -131,7 +131,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view v0.4.7 >/dev/null 2>&1; then
+          if gh release view v0.4.7 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::Release v0.4.7 already exists. Refusing to overwrite a published release."
             exit 1
           fi
@@ -143,16 +143,17 @@ jobs:
           - Fixed startup safety fast-path gating.
           - Added fallback to the bundled demo when a selected video is unavailable or cannot be decoded.
           - Recycled temporary camera-frame and face-crop bitmaps.
-          - Android application ID remains `com.yasser.tvdim`; release signing is verified against the configured 0.4.6 signing certificate.
+          - Android application ID remains com.yasser.tvdim; release signing is verified against the configured 0.4.6 signing certificate.
 
-          **SHA-256:** `$apk_sha`
+          **SHA-256:** $apk_sha
 
           **Important:** Experimental release. It has not been verified on a physical tablet and is not a safety guarantee. Android in-place updates require the same signing certificate as 0.4.6.
           EOF
           gh release create v0.4.7 signed/SmartTVSafety-0.4.7-universal.apk \
             --target "$SOURCE_SHA" \
             --title "Smart TV 0.4.7" \
-            --notes-file release-notes.md
+            --notes-file release-notes.md \
+            --repo "$GITHUB_REPOSITORY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

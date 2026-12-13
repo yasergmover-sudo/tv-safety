@@ -143,22 +143,22 @@ class MainActivity : AppCompatActivity() {
         playUri(if (saved != null) Uri.parse(saved) else demoUri())
 
         val cameraGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        launchSafetyPending = StartupSafetyGate.shouldEnable(
+            cameraGranted,
+            isRestored = savedInstanceState != null,
+            animationsEnabled = android.animation.ValueAnimator.areAnimatorsEnabled()
+        )
         if (cameraGranted) {
-            // The short-circuit is active only while the startup artwork is actually visible.
-            if (savedInstanceState == null && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                launchSafetyPending = true
+            if (launchSafetyPending) {
                 val overlay = StartupArtwork(this)
                 artwork = overlay
                 overlay.onDismiss = ::dismissArtwork
                 ui.root.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
                 overlay.start()
-            } else {
-                launchSafetyPending = false
             }
             startCamera()
         } else {
             // No artwork is shown behind the permission prompt. Never leave the launch fast-path latched.
-            launchSafetyPending = false
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
         }
         checkForUpdate(manual = false)

@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="docs/brand/banner.png" alt="Smart TV Safety · تي في سيفتي" width="100%">
+  <img src="docs/brand/banner.svg" alt="Smart TV · تي في سيفتي" width="100%">
 </p>
 
-# Smart TV Safety · تي في سيفتي
+# Smart TV · تي في سيفتي
 
 <p align="center">
-  <img src="docs/brand/icon.png" alt="Smart TV Safety icon" width="84">
+  <img src="docs/brand/icon.png" alt="Smart TV icon" width="84">
 </p>
 
 A free, open-source Android app that turns a tablet into a TV that watches the distance. It plays a video full
 screen, and when someone sits too close the screen dims in steps and finally switches off. Two modes: **children
 only** (an on-device age estimate decides who counts) or **everyone**.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · 106 MB ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** ·
 Android 8.0+ · front camera · landscape tablet
 
 > **Experimental. Not tested on a device.** Nobody has run this on a physical tablet yet, so treat it as a
@@ -123,15 +123,13 @@ while it is open, and nothing is wider than the screen.
 2. Open the file. Android asks once to allow installs from this app or browser.
 3. Install, open, and grant the camera permission.
 
-**One-time migration for users of 0.4.5 and earlier:** 0.4.6 starts a new signing line. Android does not install it over a copy signed with the previous key. Uninstall the old copy, then install the signed 0.4.6 APK once and set up your preferences again. Later releases using the new key can download from inside the app and open the standard Android installer.
-
-An in-place update needs the same signing certificate as the installed copy. If Android rejects a release because it is signed with a different key, do not uninstall until you have read that release's migration notes. Uninstalling removes the saved app settings and video selection.
+**An in-place update needs the same signing certificate as the installed copy. Smart TV 0.4.7 keeps the package ID `com.yasser.tvdim` and is intended to continue the 0.4.6 signing line. Before installing or distributing it, verify that its signing certificate matches the 0.4.6 APK. Do not uninstall if Android reports a signature mismatch; uninstalling removes saved settings and the saved video selection.**
 
 There is also a one-page Arabic site with the same download button: <https://yasergmover-sudo.github.io/tv-safety/>
 
 ## Privacy
 
-- No picture is shown, saved or sent. Frames are analysed in memory, on the device.
+- Camera frames are analysed in memory on the device. The app does not display a camera preview, save camera frames, or send them over the network.
 - `CAMERA` is used on the device only.
 - `INTERNET` is used for one thing: checking GitHub Releases for a newer version, and downloading it when you
   tap the button. Nothing else leaves the tablet.
@@ -155,8 +153,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. The CI build artifact is unsigned; do not attach it to a public release.
 
-The same test run renders every screen in this README and compares it to the committed goldens, so a UI change
-that is not re-recorded fails the build instead of silently shipping stale pictures.
+The screenshot fixtures are generated from the app UI with Paparazzi. They are illustrative test renders, not photos or proof of physical-device behaviour.
 
 ### Sign and verify a release
 
@@ -170,7 +167,7 @@ apksigner verify --print-certs SmartTVSafety-universal.apk
 aapt2 dump badging SmartTVSafety-universal.apk
 ```
 
-For CI signing, a repository admin sets up the `android-release` environment with deployments restricted to the default branch and owner review. Set the secrets `ANDROID_RELEASE_KEYSTORE_B64` (Base64 of the encrypted PKCS#12 file) and `ANDROID_RELEASE_KEYSTORE_PASSWORD`, and set `ANDROID_RELEASE_CERT_SHA256` to the public certificate SHA-256 without colons. Run **Sign release APK** manually from the default branch. The signing job does not run on pull requests and it produces an artifact, not a public release. GitHub cannot return stored secret values; keep a recoverable encrypted original outside GitHub.
+For CI signing, the repository uses the protected `android-release` environment. Its deployment-branch allowlist must include the exact release branch `release/smart-tv-0.4.7`; keep the existing required owner reviewer and all other environment protections enabled. The environment stores `ANDROID_RELEASE_KEYSTORE_B64` (Base64 of the encrypted PKCS#12 file), `ANDROID_RELEASE_KEYSTORE_PASSWORD`, and the public `ANDROID_RELEASE_CERT_SHA256` fingerprint (without colons). Never print or commit the secret values. The signing workflow is dispatched from `release/smart-tv-0.4.7` with tag `v0.4.7` (or started by its one-use workflow marker commit). It checks out the exact triggering commit and asserts the checked-out SHA, signs the APK, compares its certificate against both the published 0.4.6 APK and the configured fingerprint, checks package/version/alignment, and uploads a 7-day artifact containing the signed APK, `SHA256SUMS.txt`, the public signer fingerprint, and `RELEASE-NOTES.md`. The workflow intentionally does not create the GitHub Release through `GITHUB_TOKEN`: GitHub requires `Workflows: write` when the target commit adds or changes `.github/workflows/` relative to `main`, and that permission cannot be granted to the Actions `GITHUB_TOKEN`. To avoid storing a long-lived PAT or widening automation permissions, the repository owner creates the release in GitHub's web UI after signing succeeds, using tag `v0.4.7`, target `release/smart-tv-0.4.7`, and the signed APK plus checksum file from the workflow artifact. Pull-request and ordinary build artifacts are unsigned and must never be attached as public releases. GitHub cannot return stored secret values; keep a recoverable encrypted original outside GitHub.
 
 Enter the keystore password at the prompt, not on the command line. Confirm the package remains `com.yasser.tvdim` and both version values have advanced. Attach the signed APK to a stable GitHub release and verify the `/releases/latest` result lists that asset before telling users to update.
 

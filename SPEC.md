@@ -1,27 +1,30 @@
-# Smart TV Safety: spec
+# Smart TV: specification
 
-**Goal:** a tablet plays video full screen; a person getting too close to the screen triggers stepwise dimming and finally screen off.
+**Goal:** an Android tablet plays video full-screen. A person approaching the screen triggers stepwise dimming and, at the closest configured threshold, a black in-app screen with paused playback.
 
 ## Behaviour
-- Camera: front camera, frames analysed on device, never stored or sent.
-- Face detection: Google ML Kit (bundled). Distance estimated from face size (cm, approximate).
-- Age: ONNX model (FairFace ViT, int4, 57 MB). Used only in children-only mode.
-- Dimming: steps by distance; off when closest threshold is crossed; restores when the person moves away.
-- Modes: children only (adults do not trigger) or everyone.
-- Settings: sensitivity, video source (tablet file or demo), hide buttons, update check.
-- Updates: GitHub Releases check; the user taps to download and install.
-- Low light: average brightness of the camera frames (Y plane). If the scene stays dark and no face is found for 4 s, a small amber chip says the protection may not be working. Clears at once on brightness or a face. Independent of the age model.
+- Camera: front camera; frames are analysed on-device and are not stored or uploaded.
+- Face detection: Google ML Kit (bundled model). Distance is estimated from face size and is approximate, not a physical measurement.
+- Age: local ONNX model (FairFace-derived) used only in children-only mode.
+- Dimming: follows configured proximity thresholds; the overlay increases as a face approaches and playback pauses at the closest threshold.
+- Modes: children only (an approximate on-device age classifier selects the child path) or everyone.
+- Settings: sensitivity, local video selection or bundled demo, hide controls, and manual update check.
+- Updates: GitHub Releases metadata is checked; the user explicitly starts download and Android's package installer performs installation.
+- Low light: average luma from the camera frame's Y plane. If the scene stays dark and no face is found for four seconds, a warning indicates that detection may not be working.
 
 ## Permissions
-CAMERA, INTERNET (updates only), REQUEST_INSTALL_PACKAGES (start update install).
+- CAMERA: local face and brightness analysis.
+- INTERNET: release metadata and APK download only.
+- REQUEST_INSTALL_PACKAGES: hand off a user-requested update to Android's installer.
 
-## Tested
-- 58 JVM unit/render tests (logic, low-light guard, update parsing, UI renders).
-- Age model on a 48-image set: 15/15 children flagged, 0/33 adults flagged (offline test, small set).
+## Automated verification
+- JVM unit and Paparazzi render tests run through `:app:testDebugUnitTest`.
+- Release APK assembly and Android release lint run through `:app:assembleRelease`.
+- The test source currently contains 70 test methods. One demo-video test is conditional and may be skipped when its fixture is unavailable.
 
 ## Not verified
-- Real-device behaviour (camera, dimming, performance, installation) has not been proven by the author.
-- Accuracy in real rooms, lighting, glasses, and non-test faces.
+- Physical-device behaviour (camera binding, frame rate, video codecs, dimming, thermal load, installation and update) is not established by CI alone.
+- Performance and classifier accuracy across real rooms, lighting, glasses, ages, skin tones and devices have not been validated as a general population claim.
 
 ## Limits
-Estimates only. Not a safety guarantee. Arabic (Egyptian) UI only.
+Face size is only a rough proxy for distance. Age estimation is approximate and can be biased or wrong. This app is an experimental viewing aid, not a medical device, parental-control guarantee, or substitute for supervision. Arabic (Egyptian) UI.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.7 (versionCode 12)
+- Renamed the launcher and in-app brand to **Smart TV**. The Android application ID remains `com.yasser.tvdim`; the release workflow verifies that the signing certificate matches the published 0.4.6 APK before publishing.
+- Fixed the startup safety fast-path so it is enabled only while startup artwork is visible. Permission prompts, disabled animations and restored activities no longer leave it latched.
+- Added an asynchronous VideoView error fallback to the bundled demo when a selected video becomes unavailable or cannot be decoded.
+- Recycled temporary camera-frame and face-crop bitmaps after on-device classification to reduce memory pressure.
+- Updated release documentation, screenshots, the repository banner and GitHub Pages branding.
+
 ## 0.4.6 (versionCode 11)
 - A landscape startup animation with a champagne wordmark. It is skippable and does not delay camera setup; the first reported proximity or low-light warning overrides it.
 - The header and both dark fades hide together. The idle distance dock hides with them; dimming and low-light warnings bring the dock back even if it was collapsed. A screen-off warning takes over the whole view. The dock handle sits on the card edge.

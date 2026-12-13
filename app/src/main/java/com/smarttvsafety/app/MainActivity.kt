@@ -56,8 +56,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var mode = Mode.ALL
     private val hideRunnable = Runnable { ui.showControls(false) }
     private var lastOff = false
+    private var currentVideoUri: Uri? = null
     private var artwork: StartupArtwork? = null
-    @Volatile private var launchSafetyPending = true
+    @Volatile private var launchSafetyPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -126,21 +127,40 @@ class MainActivity : AppCompatActivity() {
             // A prepared callback arriving after an unsafe result must not start playback beneath it.
             if (lastOff) video.pause()
         }
+        video.setOnErrorListener { _, _, _ ->
+            val failedUri = currentVideoUri
+            if (failedUri != null && failedUri != demoUri()) {
+                // VideoView reports most decoder and revoked-URI failures asynchronously.
+                // Fall back once to the bundled demo instead of leaving a blank player.
+                ui.showNotice("تعذر تشغيل الفيديو المختار، جاري تشغيل الفيديو التجريبي")
+                playUri(demoUri())
+            } else {
+                ui.showNotice("تعذر تشغيل الفيديو التجريبي. أعد فتح التطبيق أو اختر فيديو آخر")
+            }
+            true
+        }
         val saved = prefs.getString("uri", null)
         playUri(if (saved != null) Uri.parse(saved) else demoUri())
 
         val cameraGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        launchSafetyPending = StartupSafetyGate.shouldEnable(
+            cameraGranted,
+            isRestored = savedInstanceState != null,
+            animationsEnabled = android.animation.ValueAnimator.areAnimatorsEnabled()
+        )
         if (cameraGranted) {
-            startCamera()
-            // The startup artwork never gates camera bind, analysis, or video. Do not mask a permission prompt.
-            if (savedInstanceState == null && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            if (launchSafetyPending) {
                 val overlay = StartupArtwork(this)
                 artwork = overlay
                 overlay.onDismiss = ::dismissArtwork
                 ui.root.addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
                 overlay.start()
             }
-        } else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
+            startCamera()
+        } else {
+            // No artwork is shown behind the permission prompt. Never leave the launch fast-path latched.
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
+        }
         checkForUpdate(manual = false)
     }
 
@@ -244,9 +264,18 @@ class MainActivity : AppCompatActivity() {
     private fun demoUri() = Uri.parse("android.resource://$packageName/${R.raw.demo}")
 
     private fun playUri(u: Uri) {
+        currentVideoUri = u
         getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putString("uri", u.toString()).apply()
-        try { video.setVideoURI(u); if (!lastOff) video.start() } catch (e: Exception) {
-            Toast.makeText(this, "مش قادر أشغل الفيديو ده", Toast.LENGTH_LONG).show(); video.setVideoURI(demoUri()); if (!lastOff) video.start()
+        try {
+            video.setVideoURI(u)
+            if (!lastOff) video.start()
+        } catch (e: Exception) {
+            if (u != demoUri()) {
+                ui.showNotice("تعذر فتح الفيديو المختار، جاري تشغيل الفيديو التجريبي")
+                playUri(demoUri())
+            } else {
+                ui.showNotice("تعذر فتح الفيديو التجريبي على هذا الجهاز")
+            }
         }
     }
 
@@ -260,8 +289,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(rc, p, r)
-        if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) startCamera()
-        else ui.showNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
+        if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) {
+            // Permission was requested after launch, so no startup artwork is present.
+            launchSafetyPending = false
+            startCamera()
+        } else {
+            launchSafetyPending = false
+            ui.showNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
+        }
     }
 
     private fun startCamera() {
@@ -317,8 +352,12 @@ class MainActivity : AppCompatActivity() {
                                 val crop = cropFace(upright, f.boundingBox)
                                 if (crop != null) {
                                     val t0 = android.os.SystemClock.elapsedRealtime()
-                                    tracker.add(id, clf.childScore(crop), now); crop.recycle()
-                                    slowGuard.record(android.os.SystemClock.elapsedRealtime() - t0)
+                                    try {
+                                        tracker.add(id, clf.childScore(crop), now)
+                                        slowGuard.record(android.os.SystemClock.elapsedRealtime() - t0)
+                                    } finally {
+                                        crop.recycle()
+                                    }
                                 }
                                 classifiedThisFrame = true
                             } catch (e: Throwable) { classifierError = e.message ?: "error" }
@@ -326,6 +365,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     obs.add(FaceObs(id, frac, if (m == Mode.CHILD_ONLY && !slowGuard.tripped) tracker.mean(id) else null))
                 }
+                upright?.let { if (!it.isRecycled) it.recycle() }
                 tracker.prune(now)
                 if (m == Mode.CHILD_ONLY && obs.isNotEmpty()) {
                     val b = obs.first()
@@ -373,7 +413,12 @@ class MainActivity : AppCompatActivity() {
     private fun uprightBitmap(proxy: ImageProxy, rot: Int): Bitmap {
         val bmp = proxy.toBitmap()
         if (rot == 0) return bmp
-        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true)
+        return try {
+            Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true)
+        } finally {
+            // createBitmap allocates a rotated copy; release the original frame bitmap immediately.
+            if (!bmp.isRecycled) bmp.recycle()
+        }
     }
 
     private fun cropFace(src: Bitmap, box: android.graphics.Rect): Bitmap? {

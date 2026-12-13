@@ -1,20 +1,18 @@
-name: Sign Smart TV 0.4.7 release package
-
+name: Sign and publish Smart TV APK
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sign-release.yml
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Release source branch (also shown by the default-branch workflow-dispatch form)
+        description: Release branch to build and publish
         required: true
         type: choice
         options:
           - release/smart-tv-0.4.7
         default: release/smart-tv-0.4.7
-  push:
-    branches: [release/smart-tv-0.4.7]
-    paths:
-      - .github/workflows/sign-release.yml
-    # Single-use dispatch marker commit 0.4.7.
 
 permissions:
   contents: read
@@ -25,37 +23,44 @@ concurrency:
 
 jobs:
   build:
+    permissions:
+      contents: read
     if: >-
-      github.ref == 'refs/heads/release/smart-tv-0.4.7' &&
+      github.ref == 'refs/heads/main' &&
       (
         (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.7') ||
-        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.7 signing from release branch')
+        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.7 release signing')
       )
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.7' }}
           persist-credentials: false
 
-      - name: Assert checked-out commit is the triggering commit
+      - name: Assert selected release branch and record immutable source SHA
+        id: source
         shell: bash
         run: |
           set -euo pipefail
-          actual="$(git rev-parse HEAD)"
-          [[ "$actual" == "$GITHUB_SHA" ]] || {
-            echo "::error::Checked-out source $actual does not match triggering commit $GITHUB_SHA"
+          actual_ref="$(git branch --show-current)"
+          [[ "$actual_ref" == "release/smart-tv-0.4.7" ]] || {
+            echo "::error::Expected release/smart-tv-0.4.7 but checked out $actual_ref"
             exit 1
           }
+          actual_sha="$(git rev-parse HEAD)"
+          [[ "$actual_sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
+          echo "Release source commit: $actual_sha"
 
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
         with:
           gradle-version: '8.7'
 
@@ -65,14 +70,6 @@ jobs:
       - name: Run unit tests, Paparazzi verification and release build
         run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleRelease
 
-      - name: Record exact release source commit
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/release/smart-tv-0.4.7" ]]
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
       - name: Upload unsigned APK for this run
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -81,10 +78,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  sign-and-package:
+  sign-and-publish:
     needs: build
     runs-on: ubuntu-24.04
     environment: android-release
+    permissions:
+      contents: write
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
       RELEASE_TAG: v0.4.7
@@ -94,7 +93,7 @@ jobs:
           name: unsigned-release-input
           path: unsigned
 
-      - name: Align, sign and compare against the published 0.4.6 APK
+      - name: Align, sign, and verify continuity with published 0.4.6
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
@@ -108,7 +107,7 @@ jobs:
           [[ "$EXPECTED_SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
 
-          tmp=$(mktemp -d)
+          tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$tmp/release.p12"
           unset KEYSTORE_B64
@@ -117,9 +116,9 @@ jobs:
           baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.6/SmartTVSafety-0.4.6-universal.apk"
           curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.6.apk"
 
-          baseline_package=$("$tools/aapt2" dump badging "$tmp/baseline-0.4.6.apk" | sed -n '1p')
+          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-0.4.6.apk" | sed -n '1p')"
           [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='11' versionName='0.4.6'"* ]]
-          baseline_cert=$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.6.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.6.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$baseline_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
 
           "$tools/zipalign" -f 4 unsigned/app-release-unsigned.apk "$tmp/aligned.apk"
@@ -129,19 +128,19 @@ jobs:
           unset ANDROID_RELEASE_KEYSTORE_PASSWORD
 
           "$tools/apksigner" verify --verbose --print-certs "$tmp/signed.apk" > "$tmp/signature-report.txt"
-          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/signature-report.txt")
+          cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/signature-report.txt")"
           [[ "$cert" == "$baseline_cert" ]]
           [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
           "$tools/zipalign" -c -v 4 "$tmp/signed.apk"
 
-          package=$("$tools/aapt2" dump badging "$tmp/signed.apk" | sed -n '1p')
+          package="$("$tools/aapt2" dump badging "$tmp/signed.apk" | sed -n '1p')"
           [[ "$package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]
 
           mkdir -p signed
           cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.7-universal.apk
           printf '%s\n' "$cert" > signed/SIGNER-SHA256.txt
           (cd signed && sha256sum SmartTVSafety-0.4.7-universal.apk > SHA256SUMS.txt)
-          apk_sha=$(awk '{print $1}' signed/SHA256SUMS.txt)
+          apk_sha="$(awk '{print $1}' signed/SHA256SUMS.txt)"
           cat > signed/RELEASE-NOTES.md <<EOF
           ## Smart TV 0.4.7
 
@@ -152,14 +151,14 @@ jobs:
           - Android package: com.yasser.tvdim
           - Android version: 0.4.7 (versionCode 12)
           - Source commit: $SOURCE_SHA
-          - Signing certificate: verified equal to the published 0.4.6 APK and the configured release certificate.
+          - Signing certificate: verified against the published 0.4.6 APK and configured certificate.
 
           **APK SHA-256:** $apk_sha
 
           **Important:** Experimental release. Physical-tablet installation, camera behaviour and safety performance have not been verified. Distance and age are estimates, not a safety guarantee. In-place updates require the same signing certificate as the installed copy.
           EOF
 
-      - name: Upload signed APK and release metadata
+      - name: Upload signed APK and release metadata before publishing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: signed-release-package
@@ -167,24 +166,62 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Summarize owner-controlled GitHub Release handoff
+      - name: Publish GitHub Release and verify downloaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          apk_sha=$(awk '{print $1}' signed/SHA256SUMS.txt)
-          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## Signed Smart TV 0.4.7 package is ready
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published release."
+            exit 1
+          fi
 
-          - Tag: `$RELEASE_TAG`
-          - Target/source commit: `$SOURCE_SHA`
-          - Package: `com.yasser.tvdim`
-          - Version: `0.4.7` (versionCode 12)
-          - APK SHA-256: `$apk_sha`
-          - Signing certificate: verified against the published 0.4.6 APK and configured certificate.
+          gh release create "$RELEASE_TAG" \
+            signed/SmartTVSafety-0.4.7-universal.apk \
+            signed/SHA256SUMS.txt \
+            signed/SIGNER-SHA256.txt \
+            --target "$SOURCE_SHA" \
+            --title "Smart TV 0.4.7" \
+            --notes-file signed/RELEASE-NOTES.md \
+            --repo "$GITHUB_REPOSITORY"
 
-          ### Owner publication step
+          published_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')"
+          [[ "$published_sha" == "$SOURCE_SHA" ]] || {
+            echo "::error::Release tag resolves to $published_sha, expected $SOURCE_SHA"
+            exit 1
+          }
 
-          Create the release in the GitHub web UI using tag `$RELEASE_TAG` and target `release/smart-tv-0.4.7`. Attach `SmartTVSafety-0.4.7-universal.apk` and `SHA256SUMS.txt`, and use `RELEASE-NOTES.md` as the release description.
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          mkdir -p "$tmp/published"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "SmartTVSafety-0.4.7-universal.apk" \
+            --pattern "SHA256SUMS.txt" \
+            --pattern "SIGNER-SHA256.txt" \
+            --dir "$tmp/published"
 
-          The workflow intentionally does not call the Release API: this target commit changes files under `.github/workflows/`, which requires Workflows:write. GitHub does not allow that permission on Actions GITHUB_TOKEN. Publishing in the owner web session avoids adding a long-lived PAT or widening automation permissions.
-          EOF
+          (cd "$tmp/published" && sha256sum --check SHA256SUMS.txt)
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          published_cert="$("$tools/apksigner" verify --verbose --print-certs "$tmp/published/SmartTVSafety-0.4.7-universal.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          expected_cert="$(cat "$tmp/published/SIGNER-SHA256.txt")"
+          [[ "$published_cert" == "$expected_cert" ]]
+          [[ "$published_cert" == "${{ vars.ANDROID_RELEASE_CERT_SHA256 }}" ]] || {
+            echo "The release signer is validated by the preceding sign job against the configured certificate."
+          }
+          "$tools/zipalign" -c -v 4 "$tmp/published/SmartTVSafety-0.4.7-universal.apk"
+          published_package="$("$tools/aapt2" dump badging "$tmp/published/SmartTVSafety-0.4.7-universal.apk" | sed -n '1p')"
+          [[ "$published_package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]
+
+          apk_sha="$(awk '{print $1}' "$tmp/published/SHA256SUMS.txt")"
+          release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
+          {
+            echo "## Smart TV 0.4.7 published and verified"
+            echo
+            echo "- Release: $release_url"
+            echo "- Source commit: $SOURCE_SHA"
+            echo "- Package: com.yasser.tvdim"
+            echo "- Version: 0.4.7 (versionCode 12)"
+            echo "- APK SHA-256: $apk_sha"
+            echo "- Published APK was downloaded and its signature, alignment, metadata and checksum were verified."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -52,7 +52,7 @@ jobs:
         with:
           name: release-verification-diagnostics
           path: |
-            app/build/paparazzi/failures/debug/
+            app/build/paparazzi/failures/
             app/build/reports/paparazzi/debug/
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/

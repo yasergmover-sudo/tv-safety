@@ -169,6 +169,7 @@ jobs:
       - name: Publish GitHub Release and verify downloaded assets
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -206,9 +207,7 @@ jobs:
           published_cert="$("$tools/apksigner" verify --verbose --print-certs "$tmp/published/SmartTVSafety-0.4.7-universal.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           expected_cert="$(cat "$tmp/published/SIGNER-SHA256.txt")"
           [[ "$published_cert" == "$expected_cert" ]]
-          [[ "$published_cert" == "${{ vars.ANDROID_RELEASE_CERT_SHA256 }}" ]] || {
-            echo "The release signer is validated by the preceding sign job against the configured certificate."
-          }
+          [[ "$published_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
           "$tools/zipalign" -c -v 4 "$tmp/published/SmartTVSafety-0.4.7-universal.apk"
           published_package="$("$tools/aapt2" dump badging "$tmp/published/SmartTVSafety-0.4.7-universal.apk" | sed -n '1p')"
           [[ "$published_package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]

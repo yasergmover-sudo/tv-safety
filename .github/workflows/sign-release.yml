@@ -1,6 +1,14 @@
-name: Sign release APK
+name: Sign and publish Smart TV APK
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Release branch to build and publish
+        required: true
+        type: choice
+        options:
+          - release/smart-tv-0.4.7
+        default: release/smart-tv-0.4.7
 
 permissions:
   contents: read
@@ -11,18 +19,24 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.source_ref == 'release/smart-tv-0.4.7'
     runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ inputs.source_ref }}
           persist-credentials: false
+      - name: Record release source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
-      - run: gradle :app:verifyPaparazziDebug :app:assembleRelease
+      - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: unsigned-release-input
@@ -30,16 +44,20 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  sign:
+  sign-and-publish:
     needs: build
     runs-on: ubuntu-24.04
     environment: android-release
+    permissions:
+      contents: write
+    env:
+      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: unsigned-release-input
           path: unsigned
-      - name: Align and sign
+      - name: Align, sign and verify APK
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
@@ -64,15 +82,43 @@ jobs:
           cert=$("$tools/apksigner" verify --print-certs "$tmp/signed.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
           package=$("$tools/aapt2" dump badging "$tmp/signed.apk" | sed -n '1p')
-          [[ "$package" == "package: name='com.yasser.tvdim' "* ]]
-          version=$(sed -n "s/.*versionName='\([0-9.]\+\)'.*/\1/p" <<< "$package")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]
           mkdir -p signed
-          cp "$tmp/signed.apk" "signed/SmartTVSafety-$version-universal.apk"
-          sha256sum "signed/SmartTVSafety-$version-universal.apk"
+          cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.7-universal.apk
+          sha256sum signed/SmartTVSafety-0.4.7-universal.apk
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.4.7 >/dev/null 2>&1; then
+            echo "::error::Release v0.4.7 already exists. Refusing to overwrite a published release."
+            exit 1
+          fi
+          apk_sha=$(sha256sum signed/SmartTVSafety-0.4.7-universal.apk | awk '{print $1}')
+          cat > release-notes.md <<EOF
+          ## Smart TV 0.4.7
+
+          - Updated the app and launcher name to Smart TV.
+          - Fixed startup safety fast-path gating.
+          - Added fallback to the bundled demo when a selected video is unavailable or cannot be decoded.
+          - Recycled temporary camera-frame and face-crop bitmaps.
+          - Android application ID remains `com.yasser.tvdim`; release signing is verified against the configured 0.4.6 signing certificate.
+
+          **SHA-256:** `$apk_sha`
+
+          **Important:** Experimental release. It has not been verified on a physical tablet and is not a safety guarantee. Android in-place updates require the same signing certificate as 0.4.6.
+          EOF
+          gh release create v0.4.7 signed/SmartTVSafety-0.4.7-universal.apk \
+            --target "$SOURCE_SHA" \
+            --title "Smart TV 0.4.7" \
+            --notes-file release-notes.md
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: signed-release-apk
-          path: signed/*.apk
+          path: signed/SmartTVSafety-0.4.7-universal.apk
           if-no-files-found: error
           retention-days: 7

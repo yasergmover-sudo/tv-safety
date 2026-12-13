@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/banner.png" alt="Smart TV · تي في سيفتي" width="100%">
+  <img src="docs/brand/banner.svg" alt="Smart TV · تي في سيفتي" width="100%">
 </p>
 
 # Smart TV · تي في سيفتي

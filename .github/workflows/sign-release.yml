@@ -140,7 +140,7 @@ jobs:
           mkdir -p signed
           cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.7-universal.apk
           printf '%s\n' "$cert" > signed/SIGNER-SHA256.txt
-          sha256sum signed/SmartTVSafety-0.4.7-universal.apk > signed/SHA256SUMS.txt
+          (cd signed && sha256sum SmartTVSafety-0.4.7-universal.apk > SHA256SUMS.txt)
           apk_sha=$(awk '{print $1}' signed/SHA256SUMS.txt)
           cat > signed/RELEASE-NOTES.md <<EOF
           ## Smart TV 0.4.7
@@ -172,18 +172,19 @@ jobs:
         run: |
           set -euo pipefail
           apk_sha=$(awk '{print $1}' signed/SHA256SUMS.txt)
-          {
-            echo "## Signed Smart TV 0.4.7 package is ready"
-            echo
-            echo "- Tag: `$RELEASE_TAG`"
-            echo "- Target/source commit: `$SOURCE_SHA`"
-            echo "- Package: `com.yasser.tvdim`"
-            echo "- Version: `0.4.7` (versionCode 12)"
-            echo "- APK SHA-256: `$apk_sha`"
-            echo "- Signing certificate: verified against the published 0.4.6 APK and configured certificate."
-            echo
-            echo "### Owner publication step"
-            echo "Create the release in the GitHub web UI using tag `$RELEASE_TAG` and target `release/smart-tv-0.4.7`. Attach `SmartTVSafety-0.4.7-universal.apk` and `SHA256SUMS.txt`, and use `RELEASE-NOTES.md` as the release description."
-            echo
-            echo "The workflow intentionally does not call the Release API: this target commit changes files under `.github/workflows/`, which requires Workflows:write. GitHub does not allow that permission on Actions GITHUB_TOKEN. Publishing in the owner web session avoids adding a long-lived PAT or widening automation permissions."
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Signed Smart TV 0.4.7 package is ready
+
+          - Tag: `$RELEASE_TAG`
+          - Target/source commit: `$SOURCE_SHA`
+          - Package: `com.yasser.tvdim`
+          - Version: `0.4.7` (versionCode 12)
+          - APK SHA-256: `$apk_sha`
+          - Signing certificate: verified against the published 0.4.6 APK and configured certificate.
+
+          ### Owner publication step
+
+          Create the release in the GitHub web UI using tag `$RELEASE_TAG` and target `release/smart-tv-0.4.7`. Attach `SmartTVSafety-0.4.7-universal.apk` and `SHA256SUMS.txt`, and use `RELEASE-NOTES.md` as the release description.
+
+          The workflow intentionally does not call the Release API: this target commit changes files under `.github/workflows/`, which requires Workflows:write. GitHub does not allow that permission on Actions GITHUB_TOKEN. Publishing in the owner web session avoids adding a long-lived PAT or widening automation permissions.
+          EOF

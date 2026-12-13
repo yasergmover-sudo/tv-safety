@@ -123,7 +123,7 @@ while it is open, and nothing is wider than the screen.
 2. Open the file. Android asks once to allow installs from this app or browser.
 3. Install, open, and grant the camera permission.
 
-**An in-place update needs the same signing certificate as the installed copy. Smart TV 0.4.7 keeps the package ID `com.yasser.tvdim` and is intended to continue the 0.4.6 signing line. Before installing or distributing it, verify that its signing certificate matches the 0.4.6 APK. Do not uninstall if Android reports a signature mismatch; uninstalling removes saved settings and the saved video selection.
+**An in-place update needs the same signing certificate as the installed copy. Smart TV 0.4.7 keeps the package ID `com.yasser.tvdim` and is intended to continue the 0.4.6 signing line. Before installing or distributing it, verify that its signing certificate matches the 0.4.6 APK. Do not uninstall if Android reports a signature mismatch; uninstalling removes saved settings and the saved video selection.**
 
 There is also a one-page Arabic site with the same download button: <https://yasergmover-sudo.github.io/tv-safety/>
 

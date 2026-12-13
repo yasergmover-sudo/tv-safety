@@ -1,4 +1,4 @@
-name: Sign and publish Smart TV 0.4.7
+name: Sign Smart TV 0.4.7 release package
 
 on:
   workflow_dispatch:
@@ -81,16 +81,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  sign-and-publish:
+  sign-and-package:
     needs: build
     runs-on: ubuntu-24.04
     environment: android-release
-    permissions:
-      contents: write
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
       RELEASE_TAG: v0.4.7
-      RELEASE_TITLE: Smart TV 0.4.7
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -142,29 +139,10 @@ jobs:
 
           mkdir -p signed
           cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.7-universal.apk
-          sha256sum signed/SmartTVSafety-0.4.7-universal.apk
-
-      - name: Upload signed APK even if release creation later fails
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: signed-release-apk
-          path: signed/SmartTVSafety-0.4.7-universal.apk
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Publish exact 0.4.7 source as GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release v0.4.7 already exists. Refusing to overwrite a published release."
-            exit 1
-          fi
-
-          apk_sha=$(sha256sum signed/SmartTVSafety-0.4.7-universal.apk | awk '{print $1}')
-          cat > release-notes.md <<EOF
+          printf '%s\n' "$cert" > signed/SIGNER-SHA256.txt
+          sha256sum signed/SmartTVSafety-0.4.7-universal.apk > signed/SHA256SUMS.txt
+          apk_sha=$(awk '{print $1}' signed/SHA256SUMS.txt)
+          cat > signed/RELEASE-NOTES.md <<EOF
           ## Smart TV 0.4.7
 
           - Updated the application and launcher name to Smart TV.
@@ -173,6 +151,7 @@ jobs:
           - Recycled temporary camera-frame and face-crop bitmaps.
           - Android package: com.yasser.tvdim
           - Android version: 0.4.7 (versionCode 12)
+          - Source commit: $SOURCE_SHA
           - Signing certificate: verified equal to the published 0.4.6 APK and the configured release certificate.
 
           **APK SHA-256:** $apk_sha
@@ -180,8 +159,31 @@ jobs:
           **Important:** Experimental release. Physical-tablet installation, camera behaviour and safety performance have not been verified. Distance and age are estimates, not a safety guarantee. In-place updates require the same signing certificate as the installed copy.
           EOF
 
-          gh release create "$RELEASE_TAG" signed/SmartTVSafety-0.4.7-universal.apk \
-            --target "$SOURCE_SHA" \
-            --title "$RELEASE_TITLE" \
-            --notes-file release-notes.md \
-            --repo "$GITHUB_REPOSITORY"
+      - name: Upload signed APK and release metadata
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-release-package
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summarize owner-controlled GitHub Release handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_sha=$(awk '{print $1}' signed/SHA256SUMS.txt)
+          {
+            echo "## Signed Smart TV 0.4.7 package is ready"
+            echo
+            echo "- Tag: `$RELEASE_TAG`"
+            echo "- Target/source commit: `$SOURCE_SHA`"
+            echo "- Package: `com.yasser.tvdim`"
+            echo "- Version: `0.4.7` (versionCode 12)"
+            echo "- APK SHA-256: `$apk_sha`"
+            echo "- Signing certificate: verified against the published 0.4.6 APK and configured certificate."
+            echo
+            echo "### Owner publication step"
+            echo "Create the release in the GitHub web UI using tag `$RELEASE_TAG` and target `release/smart-tv-0.4.7`. Attach `SmartTVSafety-0.4.7-universal.apk` and `SHA256SUMS.txt`, and use `RELEASE-NOTES.md` as the release description."
+            echo
+            echo "The workflow intentionally does not call the Release API: this target commit changes files under `.github/workflows/`, which requires Workflows:write. GitHub does not allow that permission on Actions GITHUB_TOKEN. Publishing in the owner web session avoids adding a long-lived PAT or widening automation permissions."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -3,13 +3,13 @@ name: Sign Smart TV 0.4.7 release package
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: Release tag to publish
+      source_ref:
+        description: Release source branch (also shown by the default-branch workflow-dispatch form)
         required: true
         type: choice
         options:
-          - v0.4.7
-        default: v0.4.7
+          - release/smart-tv-0.4.7
+        default: release/smart-tv-0.4.7
   push:
     branches: [release/smart-tv-0.4.7]
     paths:
@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/release/smart-tv-0.4.7' &&
       (
-        (github.event_name == 'workflow_dispatch' && inputs.release_tag == 'v0.4.7') ||
+        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.7') ||
         (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.7 signing from release branch')
       )
     runs-on: ubuntu-24.04

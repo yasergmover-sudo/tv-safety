@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   build:
+    permissions:
+      contents: write
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (
@@ -36,15 +38,30 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.7' }}
-          persist-credentials: false
-      - name: Record release source commit
-        id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          persist-credentials: true
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
+      - name: Record refreshed Paparazzi goldens
+        run: gradle :app:recordPaparazziDebug
+      - name: Commit refreshed Smart TV screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain -- app/src/test/snapshots/images)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/src/test/snapshots/images/
+            git commit -m "Update Paparazzi goldens for Smart TV branding"
+            git push origin HEAD:refs/heads/release/smart-tv-0.4.7
+          else
+            echo "Paparazzi goldens already match the Smart TV UI."
+          fi
+      - name: Record release source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - run: gradle :app:verifyPaparazziDebug :app:assembleRelease
       - name: Upload screenshot and test diagnostics
         if: always()

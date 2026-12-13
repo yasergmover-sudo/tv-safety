@@ -14,6 +14,7 @@ on:
     branches: [release/smart-tv-0.4.7]
     paths:
       - .github/workflows/sign-release.yml
+    # Single-use dispatch marker commit 0.4.7.
 
 permissions:
   contents: read

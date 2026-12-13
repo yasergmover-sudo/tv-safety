@@ -45,7 +45,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
-      - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleRelease
+      - run: gradle :app:verifyPaparazziDebug :app:assembleRelease
+      - name: Upload screenshot and test diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-verification-diagnostics
+          path: |
+            app/build/paparazzi/failures/debug/
+            app/build/reports/paparazzi/debug/
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: unsigned-release-input

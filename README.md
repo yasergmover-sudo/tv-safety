@@ -12,7 +12,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 screen, and when someone sits too close the screen dims in steps and finally switches off. Two modes: **children
 only** (an on-device age estimate decides who counts) or **everyone**.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · 106 MB ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** ·
 Android 8.0+ · front camera · landscape tablet
 
 > **Experimental. Not tested on a device.** Nobody has run this on a physical tablet yet, so treat it as a
@@ -123,13 +123,13 @@ while it is open, and nothing is wider than the screen.
 2. Open the file. Android asks once to allow installs from this app or browser.
 3. Install, open, and grant the camera permission.
 
-**An in-place update needs the same signing certificate as the installed copy. The 0.4.7 release is intended to continue the 0.4.6 signing line. Verify the certificate fingerprint against the APK you already have before distributing an update. Do not uninstall if Android reports a signature mismatch; uninstalling removes saved settings and video selection.
+**An in-place update needs the same signing certificate as the installed copy. Smart TV 0.4.7 keeps the package ID `com.yasser.tvdim` and is intended to continue the 0.4.6 signing line. Before installing or distributing it, verify that its signing certificate matches the 0.4.6 APK. Do not uninstall if Android reports a signature mismatch; uninstalling removes saved settings and the saved video selection.
 
 There is also a one-page Arabic site with the same download button: <https://yasergmover-sudo.github.io/tv-safety/>
 
 ## Privacy
 
-- No picture is shown, saved or sent. Frames are analysed in memory, on the device.
+- Camera frames are analysed in memory on the device. The app does not display a camera preview, save camera frames, or send them over the network.
 - `CAMERA` is used on the device only.
 - `INTERNET` is used for one thing: checking GitHub Releases for a newer version, and downloading it when you
   tap the button. Nothing else leaves the tablet.

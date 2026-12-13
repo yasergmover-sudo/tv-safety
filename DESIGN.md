@@ -38,6 +38,6 @@ A calm, restrained control surface rather than a decorative dashboard. Keep the 
 - Respect Android font scaling and test narrow landscape configurations.
 
 ## Image assets
-- `docs/brand/banner.png`: repository banner; decorative only, not a screenshot of the running app.
+- `docs/brand/banner.svg`: vector brand banner; decorative only, not a screenshot of the running app.
 - `docs/brand/icon.png`: brand illustration; Android launcher artwork remains in `app/src/main/res`.
 - `docs/screenshots/`: Paparazzi-rendered UI fixtures, not camera recordings or physical-device screenshots.

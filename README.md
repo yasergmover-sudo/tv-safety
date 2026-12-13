@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/brand/banner.png" alt="Smart TV Safety · تي في سيفتي" width="100%">
+  <img src="docs/brand/banner.png" alt="Smart TV · تي في سيفتي" width="100%">
 </p>
 
-# Smart TV Safety · تي في سيفتي
+# Smart TV · تي في سيفتي
 
 <p align="center">
-  <img src="docs/brand/icon.png" alt="Smart TV Safety icon" width="84">
+  <img src="docs/brand/icon.png" alt="Smart TV icon" width="84">
 </p>
 
 A free, open-source Android app that turns a tablet into a TV that watches the distance. It plays a video full
@@ -123,9 +123,9 @@ while it is open, and nothing is wider than the screen.
 2. Open the file. Android asks once to allow installs from this app or browser.
 3. Install, open, and grant the camera permission.
 
-**One-time migration for users of 0.4.5 and earlier:** 0.4.6 starts a new signing line. Android does not install it over a copy signed with the previous key. Uninstall the old copy, then install the signed 0.4.6 APK once and set up your preferences again. Later releases using the new key can download from inside the app and open the standard Android installer.
+**One-time migration for users of 0.4.5 and earlier:** 0.4.7 starts a new signing line. Android does not install it over a copy signed with the previous key. Uninstall the old copy, then install the signed 0.4.6 APK once and set up your preferences again. Later releases using the new key can download from inside the app and open the standard Android installer.
 
-An in-place update needs the same signing certificate as the installed copy. If Android rejects a release because it is signed with a different key, do not uninstall until you have read that release's migration notes. Uninstalling removes the saved app settings and video selection.
+An in-place update needs the same signing certificate as the installed copy. The 0.4.7 release is intended to continue the 0.4.6 signing line. Verify the certificate fingerprint against the APK you already have before distributing an update. Do not uninstall if Android reports a signature mismatch; uninstalling removes saved settings and video selection.
 
 There is also a one-page Arabic site with the same download button: <https://yasergmover-sudo.github.io/tv-safety/>
 
@@ -155,8 +155,7 @@ gradle :app:testDebugUnitTest :app:assembleRelease
 
 Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. The CI build artifact is unsigned; do not attach it to a public release.
 
-The same test run renders every screen in this README and compares it to the committed goldens, so a UI change
-that is not re-recorded fails the build instead of silently shipping stale pictures.
+The screenshot fixtures are generated from the app UI with Paparazzi. They are illustrative test renders, not photos or proof of physical-device behaviour.
 
 ### Sign and verify a release
 

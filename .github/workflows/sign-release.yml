@@ -1,45 +1,83 @@
-name: Sign release APK
+name: Sign and publish Smart TV 0.4.7
+
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to publish
+        required: true
+        type: choice
+        options:
+          - v0.4.7
+        default: v0.4.7
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-release-signing
+  group: smart-tv-0.4.7-release
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == 'refs/heads/release/smart-tv-0.4.7' && inputs.release_tag == 'v0.4.7'
     runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: release/smart-tv-0.4.7
           persist-credentials: false
+
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: gradle/actions/setup-gradle@6cfc8b8e8bb586cc164bef1c478c1eea3a4d6a19
-        with: { gradle-version: '8.7' }
-      - run: scripts/fetch_model.sh
-      - run: gradle :app:verifyPaparazziDebug :app:assembleRelease
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          gradle-version: '8.7'
+
+      - name: Fetch verified age model
+        run: scripts/fetch_model.sh
+
+      - name: Run unit tests, Paparazzi verification and release build
+        run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleRelease
+
+      - name: Record exact release source commit
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/release/smart-tv-0.4.7" ]]
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned APK for this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: unsigned-release-input
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
 
-  sign:
+  sign-and-publish:
     needs: build
     runs-on: ubuntu-24.04
     environment: android-release
+    permissions:
+      contents: write
+    env:
+      SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+      RELEASE_TAG: v0.4.7
+      RELEASE_TITLE: Smart TV 0.4.7
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: unsigned-release-input
           path: unsigned
-      - name: Align and sign
+
+      - name: Align, sign and compare against the published 0.4.6 APK
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
@@ -51,28 +89,79 @@ jobs:
           : "${KEYSTORE_B64:?Release keystore not configured}"
           : "${ANDROID_RELEASE_KEYSTORE_PASSWORD:?Release keystore password not configured}"
           [[ "$EXPECTED_SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+
           tmp=$(mktemp -d)
           trap 'rm -rf -- "$tmp"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$tmp/release.p12"
           unset KEYSTORE_B64
+
           tools="$ANDROID_HOME/build-tools/34.0.0"
+          baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.6/SmartTVSafety-0.4.6-universal.apk"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.6.apk"
+
+          baseline_package=$("$tools/aapt2" dump badging "$tmp/baseline-0.4.6.apk" | sed -n '1p')
+          [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='11' versionName='0.4.6'"* ]]
+          baseline_cert=$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.6.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$baseline_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
+
           "$tools/zipalign" -f 4 unsigned/app-release-unsigned.apk "$tmp/aligned.apk"
           "$tools/apksigner" sign --ks "$tmp/release.p12" --ks-type PKCS12 \
             --ks-key-alias tv-safety-release --ks-pass env:ANDROID_RELEASE_KEYSTORE_PASSWORD \
             --out "$tmp/signed.apk" "$tmp/aligned.apk"
           unset ANDROID_RELEASE_KEYSTORE_PASSWORD
-          cert=$("$tools/apksigner" verify --print-certs "$tmp/signed.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+
+          "$tools/apksigner" verify --verbose --print-certs "$tmp/signed.apk" > "$tmp/signature-report.txt"
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/signature-report.txt")
+          [[ "$cert" == "$baseline_cert" ]]
           [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
+          "$tools/zipalign" -c -v 4 "$tmp/signed.apk"
+
           package=$("$tools/aapt2" dump badging "$tmp/signed.apk" | sed -n '1p')
-          [[ "$package" == "package: name='com.yasser.tvdim' "* ]]
-          version=$(sed -n "s/.*versionName='\([0-9.]\+\)'.*/\1/p" <<< "$package")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]
+
           mkdir -p signed
-          cp "$tmp/signed.apk" "signed/SmartTVSafety-$version-universal.apk"
-          sha256sum "signed/SmartTVSafety-$version-universal.apk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.7-universal.apk
+          sha256sum signed/SmartTVSafety-0.4.7-universal.apk
+
+      - name: Upload signed APK even if release creation later fails
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: signed-release-apk
-          path: signed/*.apk
+          path: signed/SmartTVSafety-0.4.7-universal.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish exact 0.4.7 source as GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v0.4.7 already exists. Refusing to overwrite a published release."
+            exit 1
+          fi
+
+          apk_sha=$(sha256sum signed/SmartTVSafety-0.4.7-universal.apk | awk '{print $1}')
+          cat > release-notes.md <<EOF
+          ## Smart TV 0.4.7
+
+          - Updated the application and launcher name to Smart TV.
+          - Fixed startup safety fast-path gating.
+          - Added fallback to the bundled demo when a selected video is unavailable or cannot be decoded.
+          - Recycled temporary camera-frame and face-crop bitmaps.
+          - Android package: com.yasser.tvdim
+          - Android version: 0.4.7 (versionCode 12)
+          - Signing certificate: verified equal to the published 0.4.6 APK and the configured release certificate.
+
+          **APK SHA-256:** $apk_sha
+
+          **Important:** Experimental release. Physical-tablet installation, camera behaviour and safety performance have not been verified. Distance and age are estimates, not a safety guarantee. In-place updates require the same signing certificate as the installed copy.
+          EOF
+
+          gh release create "$RELEASE_TAG" signed/SmartTVSafety-0.4.7-universal.apk \
+            --target "$SOURCE_SHA" \
+            --title "$RELEASE_TITLE" \
+            --notes-file release-notes.md \
+            --repo "$GITHUB_REPOSITORY"

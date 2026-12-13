@@ -10,6 +10,10 @@ on:
         options:
           - v0.4.7
         default: v0.4.7
+  push:
+    branches: [release/smart-tv-0.4.7]
+    paths:
+      - .github/workflows/sign-release.yml
 
 permissions:
   contents: read
@@ -20,7 +24,12 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/release/smart-tv-0.4.7' && inputs.release_tag == 'v0.4.7'
+    if: >-
+      github.ref == 'refs/heads/release/smart-tv-0.4.7' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.release_tag == 'v0.4.7') ||
+        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.7 signing from release branch')
+      )
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}

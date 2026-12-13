@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520" role="img" aria-labelledby="title desc">
+  <title id="title">Smart TV</title>
+  <desc id="desc">Smart TV app brand banner with a television inside a protective shield.</desc>
+  <defs>
+    <radialGradient id="glow" cx="25%" cy="48%" r="62%">
+      <stop offset="0" stop-color="#174D5B" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#07101D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#67F2DE"/>
+      <stop offset=".62" stop-color="#28BFB9"/>
+      <stop offset="1" stop-color="#E6BE72"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="520" rx="34" fill="#080E1B"/>
+  <rect width="1280" height="520" rx="34" fill="url(#glow)"/>
+  <circle cx="250" cy="260" r="210" fill="#1B7180" opacity=".08"/>
+  <g transform="translate(135 76)">
+    <path d="M155 0 290 48 284 196c-5 93-58 151-129 190C84 347 31 289 26 196L20 48Z"
+      fill="#0B1828" stroke="url(#shield)" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M155 35 257 71 253 188c-4 69-42 116-98 149-56-33-94-80-98-149L53 71Z"
+      fill="#102438" stroke="#3B9C9B" stroke-opacity=".4" stroke-width="2"/>
+    <rect x="78" y="128" width="154" height="100" rx="13" fill="#07101D" stroke="#62E6D6" stroke-width="8"/>
+    <path d="M155 229v28m-35 0h70" fill="none" stroke="#62E6D6" stroke-width="8" stroke-linecap="round"/>
+    <path d="M72 92c17-16 45-27 83-34" fill="none" stroke="#E6BE72" stroke-width="4" stroke-linecap="round" opacity=".9"/>
+  </g>
+  <g fill="#F5F2E9" font-family="Segoe UI, Tahoma, Arial, sans-serif">
+    <text x="555" y="252" font-size="104" font-weight="650" letter-spacing="-3">Smart TV</text>
+    <text x="562" y="326" font-size="42" fill="#C7B98F" direction="rtl" unicode-bidi="plaintext">تي في سيفتي</text>
+    <rect x="560" y="372" width="120" height="5" rx="2.5" fill="#50D8CC"/>
+    <text x="560" y="421" font-size="22" fill="#9EADBE" letter-spacing="2">ON-DEVICE VIDEO SAFETY ASSISTANT</text>
+  </g>
+</svg>

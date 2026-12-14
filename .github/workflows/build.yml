@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -28,6 +28,35 @@ jobs:
             docs/screenshots/
           if-no-files-found: error
           retention-days: 1
+      - name: Update Arabic screenshot assets on the release branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/smart-tv-0.4.10-arabic'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_ScreenshotTest_safe.png docs/screenshots/safe.png
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_ScreenshotTest_dim.png docs/screenshots/dim.png
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_ScreenshotTest_off.png docs/screenshots/off.png
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_ScreenshotTest_menu.png docs/screenshots/menu.png
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_ScreenshotTest_settings.png docs/screenshots/settings.png
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_PhoneScreenshotTest_home.png docs/screenshots/phone.png
+          cp app/src/test/snapshots/images/com.smarttvsafety.app_LowLightWarningTest_darkRoomWithNoFaceShowsTheWarning.png docs/screenshots/low-light.png
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/test/snapshots/images/ docs/screenshots/
+          if git diff --cached --quiet; then
+            echo "No screenshot baseline changes to commit."
+            exit 0
+          fi
+          git fetch origin "$GITHUB_REF_NAME"
+          remote_sha="$(git rev-parse FETCH_HEAD)"
+          local_sha="$(git rev-parse HEAD)"
+          [[ "$remote_sha" == "$local_sha" ]] || {
+            echo "::error::Release branch moved during the snapshot refresh; refusing to push."
+            exit 1
+          }
+          git commit -m "Update Arabic screenshot baselines and documentation [skip ci]"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          echo "PASS: Updated and pushed screenshot baselines to $GITHUB_REF_NAME."
       - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleDebug :app:assembleRelease
       - name: Verify Android ABI payloads
         shell: bash

@@ -168,33 +168,97 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$output"
             package="$("$tools/aapt2" dump badging "$output" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='15…4558 tokens truncated… إلى جانب شريط التمرير.
-- قبول الأرقام العربية والفاصلة العشرية في إعداد الحساسية.
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='15' versionName='0.4.10'"* ]]
 
-## 0.4.5 (versionCode 10)
+            case "$label" in
+              arm32) expected="armeabi-v7a" ;;
+              arm64) expected="arm64-v8a" ;;
+              x86_64) expected="x86_64" ;;
+              universal) expected="arm64-v8a,armeabi-v7a,x86_64" ;;
+            esac
+            actual="$(unzip -Z1 "$output" | sed -n 's#^lib/\([^/]\+\)/.*#\1#p' | sort -u | paste -sd, -)"
+            [[ "$actual" == "$expected" ]] || {
+              echo "::error::Signed APK $label contains $actual, expected $expected"
+              exit 1
+            }
+          done
+          unset ANDROID_RELEASE_KEYSTORE_PASSWORD
+          printf '%s\n' "$baseline_cert" > signed/SIGNER-SHA256.txt
+          (cd signed && sha256sum SmartTVSafety-0.4.10-arm32.apk SmartTVSafety-0.4.10-arm64.apk SmartTVSafety-0.4.10-x86_64.apk SmartTVSafety-0.4.10-universal.apk > SHA256SUMS.txt)
 
-- إضافة تحذير عند استمرار الظلام وعدم ظهور وجه لمدة أربع ثوانٍ.
-- قياس الإضاءة من إطارات الكاميرا، وليس من الفيديو المعروض أو واجهة التطبيق.
-- إلغاء التحذير عند ظهور وجه أو تحسن الإضاءة.
+          cat > signed/RELEASE-NOTES.md <<'NOTES'
+          ## تي في سيفتي 0.4.10 — اختار النسخة المناسبة لجهازك
 
-## 0.4.4 (versionCode 9)
+          كل الملفات بتثبت نفس التطبيق. الاختلاف في نوع المعالج اللي كل ملف بيدعمه. التطبيق محتاج Android 8.0 أو أحدث.
 
-- إمكانية طي شريط المسافة الآمنة وإظهاره بزر سهم.
-- استمرار اكتشاف الوجه والتعتيم حتى عند إخفاء الشريط.
-- الحفاظ على معرّف الحزمة المتوافق مع خط التحديث السابق.
+          | الملف | مناسب لمين؟ |
+          |---|---|
+          | `SmartTVSafety-0.4.10-arm32.apk` | أجهزة أندرويد بمعالج ARM ‏32-bit، وده شائع في بعض الأجهزة الأقدم. |
+          | `SmartTVSafety-0.4.10-arm64.apk` | أجهزة أندرويد بمعالج ARM ‏64-bit، وده شائع في الأجهزة الأحدث. |
+          | `SmartTVSafety-0.4.10-x86_64.apk` | أجهزة أو محاكيات أندرويد بمعالج Intel أو AMD ‏64-bit. |
+          | `SmartTVSafety-0.4.10-universal.apk` | مش عارف نوع جهازك؟ اختار النسخة الشاملة. حجمها أكبر لأنها بتضم المعماريات الثلاثة. |
 
-## 0.4.3 (versionCode 8)
+          **مهم:** ده إصدار تجريبي. التثبيت وسلوك الكاميرا والأداء والسلامة لم يتم التحقق منها على كل الأجهزة الفعلية. المسافة والعمر تقديرات تقريبية وليسا ضمانًا للسلامة. التحديث فوق نسخة موجودة يتطلب نفس شهادة التوقيع.
+          NOTES
+          printf '\n- رقم إصدار أندرويد: 0.4.10 (versionCode 15)\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في إصدار 0.4.9.\n' "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
+          printf '\n### بصمة SHA-256 للملفات\n\n' >> signed/RELEASE-NOTES.md
+          while read -r hash name; do printf -- '- `%s`: `%s`\n' "$name" "$hash"; done < signed/SHA256SUMS.txt >> signed/RELEASE-NOTES.md
 
-- تحديث الواجهة إلى الوضع الليلي مع ألوان مميزة للحالة الآمنة والتحذير والإيقاف.
-- إضافة مؤشر دائري للمسافة وشريط حالة سفلي.
-- تحسين شاشة الاقتراب الشديد ولوحة الإعدادات.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-release-package
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7
 
-## 0.4.2
+      - name: Publish release and verify every downloadable APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published release."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            signed/SmartTVSafety-0.4.10-arm32.apk \
+            signed/SmartTVSafety-0.4.10-arm64.apk \
+            signed/SmartTVSafety-0.4.10-x86_64.apk \
+            signed/SmartTVSafety-0.4.10-universal.apk \
+            signed/SHA256SUMS.txt signed/SIGNER-SHA256.txt \
+            --target "$SOURCE_SHA" \
+            --title "تي في سيفتي 0.4.10 - أربع نسخ لأجهزة مختلفة" \
+            --notes-file signed/RELEASE-NOTES.md \
+            --repo "$GITHUB_REPOSITORY"
 
-- تغيير اسم التطبيق إلى Smart TV Safety.
-- إضافة فحص التحديثات من GitHub Releases.
-- إضافة حماية للأجهزة البطيئة وتحسين التوقيع.
+          published_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')"
+          [[ "$published_sha" == "$SOURCE_SHA" ]]
 
-## 0.4.1 وما قبلها
-
-- إصدارات أولية لتقدير قرب الوجه وتعتيم الفيديو، مع وضعي الأطفال والجميع ونموذج تقدير العمر.
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "SmartTVSafety-0.4.10-*.apk" \
+            --pattern "SHA256SUMS.txt" --pattern "SIGNER-SHA256.txt" --dir "$tmp"
+          (cd "$tmp" && sha256sum --check SHA256SUMS.txt)
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          expected_cert="$(cat "$tmp/SIGNER-SHA256.txt")"
+          for label in arm32 arm64 x86_64 universal; do
+            apk="$tmp/SmartTVSafety-0.4.10-$label.apk"
+            cert="$("$tools/apksigner" verify --verbose --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$cert" == "$expected_cert" ]]
+            [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
+            "$tools/zipalign" -c -v 4 "$apk"
+            package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='15' versionName='0.4.10'"* ]]
+          done
+          release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
+          {
+            echo "## تي في سيفتي 0.4.10 — تم النشر والتحقق"
+            echo
+            echo "- Release: $release_url"
+            echo "- Source commit: $SOURCE_SHA"
+            echo "- تم تنزيل وفحص ملفات APK الأربعة: اسم الحزمة، الإصدار، شهادة التوقيع، المحاذاة وبصمات SHA-256."
+            echo "- تم فحص المعماريات قبل التوقيع: ARM32 وARM64 وx86_64 والنسخة الشاملة."
+          } >> "$GITHUB_STEP_SUMMARY"

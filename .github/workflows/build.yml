@@ -50,9 +50,12 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           test -x "$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/platform-tools/adb" version
-          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name android-8-api26 --package "system-images;android-26;default;x86_64" \
-            --device "pixel" --path "$ANDROID_AVD_HOME/android-8-api26.avd"
+            --device "pixel"
+          test -f "$ANDROID_AVD_HOME/android-8-api26.ini"
+          test -f "$ANDROID_AVD_HOME/android-8-api26.avd/config.ini"
+          echo "PASS: Android 8.0 AVD definition and config are present."
       - name: Boot Android 8.0 and install/launch the app
         shell: bash
         run: |

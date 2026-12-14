@@ -17,8 +17,8 @@ import java.io.File
 internal object TestVideoBackground {
     private val frame: Bitmap by lazy {
         val candidates = listOf(
-            File("src/test/resources/illustrative_video_frame.jpg"),
-            File("app/src/test/resources/illustrative_video_frame.jpg")
+            File("src/test/resources/illustrative_video_frame.png"),
+            File("app/src/test/resources/illustrative_video_frame.png")
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("Missing Paparazzi video frame. Checked: ${candidates.joinToString()}")

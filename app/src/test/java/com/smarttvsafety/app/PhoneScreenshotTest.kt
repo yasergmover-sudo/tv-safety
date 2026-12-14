@@ -1,6 +1,5 @@
 package com.smarttvsafety.app
 
-import android.graphics.drawable.GradientDrawable
 import android.view.View
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -23,12 +22,7 @@ class PhoneScreenshotTest {
 
     private fun ui(mode: Mode, state: UiState, panel: Boolean = false, menu: Boolean = false): View {
         val ctx = paparazzi.context
-        val fakeVideo = View(ctx).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
-            )
-        }
+        val fakeVideo = TestVideoBackground.view(ctx)
         val s = ScreenUi(ctx, fakeVideo)
         s.setMode(mode)
         s.render(state, animate = false)

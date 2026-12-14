@@ -60,8 +60,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -c /dev/kvm ]]; then
-            sudo chown "$(id -un)":kvm /dev/kvm
-            sudo chmod 660 /dev/kvm
+            sudo chown "$(id -un)":kvm /dev/kvm 2>/dev/null || true
+            sudo chmod 660 /dev/kvm 2>/dev/null || true
           fi
           if "$ANDROID_HOME/emulator/emulator" -accel-check; then
             echo "PASS: KVM hardware acceleration is available to this runner."
@@ -83,16 +83,20 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           emulator_log="$RUNNER_TEMP/android-emulator.log"
           accel_args=()
+          boot_timeout=180
+          boot_attempts=90
           if [[ "${ANDROID_I_WANT_MY_TCG:-}" == "yes" ]]; then
             accel_args=(-accel off)
+            boot_timeout=900
+            boot_attempts=450
           fi
           "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 "${accel_args[@]}" -no-window -no-audio \
             -no-boot-anim -no-snapshot -wipe-data -memory 2048 -cores 2 \
             -gpu swiftshader_indirect -camera-front emulated -camera-back none \
             > "$emulator_log" 2>&1 &
           emulator_pid=$!
-          if ! timeout 180s "$adb" wait-for-device; then
-            echo "::error::Android emulator did not become visible to ADB within 180 seconds."
+          if ! timeout "${boot_timeout}s" "$adb" wait-for-device; then
+            echo "::error::Android emulator did not become visible to ADB within ${boot_timeout} seconds."
             echo "--- emulator log ---"
             cat "$emulator_log" || true
             echo "--- adb devices ---"
@@ -101,13 +105,13 @@ jobs:
             kill "$emulator_pid" 2>/dev/null || true
             exit 1
           fi
-          for attempt in $(seq 1 90); do
+          for attempt in $(seq 1 "$boot_attempts"); do
             boot="$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
             [[ "$boot" == "1" ]] && break
             sleep 2
           done
           if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" != "1" ]]; then
-            echo "::error::Android emulator was detected but did not finish booting within 180 seconds."
+            echo "::error::Android emulator was detected but did not finish booting within ${boot_timeout} seconds."
             cat "$emulator_log" || true
             "$adb" logcat -d -t 200 || true
             kill "$emulator_pid" 2>/dev/null || true

@@ -191,7 +191,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         val brand = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val logo = ImageView(ctx).apply { setImageResource(R.drawable.ic_launcher_foreground) }
         brand.addView(logo, LinearLayout.LayoutParams(dp(52), dp(52)))
-        brand.addView(tv("  تي في سيفتي", 24f, TEXT, true).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) })
+        brand.addView(tv("  Smart TV", 24f, TEXT, true).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) })
         addView(brand, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
         addView(menuBtn, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
     }

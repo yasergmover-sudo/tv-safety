@@ -41,18 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses <<'LICENSES'
-          y
-          y
-          y
-          y
-          y
-          y
-          y
-          y
-          y
-          y
-          LICENSES
+          printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" "emulator" "system-images;android-26;default;x86_64"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
@@ -81,7 +70,9 @@ jobs:
         run: ls -l app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: tvsafety-test-apks, path: |
+        with:
+          name: tvsafety-test-apks
+          path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: warn }
+          if-no-files-found: warn

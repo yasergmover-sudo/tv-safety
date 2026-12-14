@@ -55,6 +55,21 @@ jobs:
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name android-8-api26 --package "system-images;android-26;default;x86_64" \
             --device "pixel" --path "$ANDROID_AVD_HOME/android-8-api26.avd"
+      - name: Enable KVM access for the Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -c /dev/kvm ]]; then
+            sudo chown "$(id -un)":kvm /dev/kvm
+            sudo chmod 660 /dev/kvm
+          fi
+          if "$ANDROID_HOME/emulator/emulator" -accel-check; then
+            echo "PASS: KVM hardware acceleration is available to this runner."
+          else
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+            echo "::warning::KVM is unavailable; Android Emulator will use the explicitly enabled software TCG fallback."
+          fi
+
       - name: Boot Android 8.0 and install/launch the app
         shell: bash
         run: |
@@ -67,7 +82,11 @@ jobs:
           }
           adb="$ANDROID_HOME/platform-tools/adb"
           emulator_log="$RUNNER_TEMP/android-emulator.log"
-          "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 -no-window -no-audio \
+          accel_args=()
+          if [[ "${ANDROID_I_WANT_MY_TCG:-}" == "yes" ]]; then
+            accel_args=(-accel off)
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 "${accel_args[@]}" -no-window -no-audio \
             -no-boot-anim -no-snapshot -wipe-data -memory 2048 -cores 2 \
             -gpu swiftshader_indirect -camera-front emulated -camera-back none \
             > "$emulator_log" 2>&1 &

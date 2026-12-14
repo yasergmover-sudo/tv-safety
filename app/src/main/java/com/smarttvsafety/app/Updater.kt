@@ -42,22 +42,45 @@ object UpdateLogic {
         return if (line.length > 110) line.take(107) + "..." else line
     }
     /** Parses the GitHub "latest release" JSON. Returns null for drafts, prereleases, no .apk asset, or a non-https URL. */
-    fun parseRelease(json: String): UpdateInfo? {
+    fun parseRelease(json: String, supportedAbis: List<String>): UpdateInfo? {
         val o = JSONObject(json)
         if (o.optBoolean("draft") || o.optBoolean("prerelease")) return null
         val tag = o.optString("tag_name", "")
         if (parseVersion(tag) == null) return null
         val assets = o.optJSONArray("assets") ?: return null
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            val url = a.optString("browser_download_url", "")
-            if (a.optString("name").endsWith(".apk", true) && url.startsWith("https://")) {
-                val d = a.optString("digest", "")
-                val sha = if (d.startsWith("sha256:")) d.removePrefix("sha256:").lowercase() else null
-                return UpdateInfo(tag.removePrefix("v").removePrefix("V"), oneLine(o.optString("body")), url, a.optLong("size", -1), sha)
-            }
+        val byName = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .associateBy { it.optString("name") }
+        val abiAssets = mapOf(
+            "arm64-v8a" to "SmartTVSafety-${tag.removePrefix("v").removePrefix("V")}-arm64.apk",
+            "armeabi-v7a" to "SmartTVSafety-${tag.removePrefix("v").removePrefix("V")}-arm32.apk",
+            "x86_64" to "SmartTVSafety-${tag.removePrefix("v").removePrefix("V")}-x86_64.apk",
+        )
+        // Android reports supported ABIs in preference order. Never pick the first
+        // APK in the GitHub asset list: that ordering is unrelated to this device.
+        val selected = supportedAbis.asSequence()
+            .mapNotNull { abiAssets[it] }
+            .mapNotNull { byName[it] }
+            .firstOrNull()
+            ?: byName["SmartTVSafety-${tag.removePrefix("v").removePrefix("V")}-universal.apk"]
+            ?: return null
+
+        val url = selected.optString("browser_download_url", "")
+        if (!url.startsWith("https://github.com/")) return null
+        val size = selected.optLong("size", -1)
+        if (size <= 0L) return null
+        val digest = selected.optString("digest", "")
+        val sha = when {
+            digest.isBlank() -> null
+            digest.matches(Regex("(?i)^sha256:[a-f0-9]{64}$")) -> digest.substringAfter(':').lowercase()
+            else -> return null
         }
-        return null
+        return UpdateInfo(
+            tag.removePrefix("v").removePrefix("V"),
+            oneLine(o.optString("body")),
+            url,
+            size,
+            sha,
+        )
     }
 }
 
@@ -72,7 +95,11 @@ object Updater {
         c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
         c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "tv-safety-update-check")
-        try { if (c.responseCode == 200) UpdateLogic.parseRelease(c.inputStream.bufferedReader().readText()) else null } finally { c.disconnect() }
+        try {
+            if (c.responseCode == 200) {
+                UpdateLogic.parseRelease(c.inputStream.bufferedReader().readText(), Build.SUPPORTED_ABIS.toList())
+            } else null
+        } finally { c.disconnect() }
     } catch (_: Throwable) { null }
 
     /** Downloads to the app's private cache and checks size, sha256 (when GitHub gives it), package name and that it is newer. Returns the file or null. */

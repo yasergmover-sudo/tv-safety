@@ -11,14 +11,14 @@ on:
         required: true
         type: choice
         options:
-          - release/smart-tv-0.4.9
-        default: release/smart-tv-0.4.9
+          - release/smart-tv-0.4.10-arabic
+        default: release/smart-tv-0.4.10-arabic
 
 permissions:
   contents: read
 
 concurrency:
-  group: smart-tv-0.4.9-release
+  group: smart-tv-0.4.10-release
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (
-        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.9') ||
+        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.10-arabic') ||
         github.event_name == 'push'
       )
     runs-on: ubuntu-24.04
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.9' }}
+          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.10-arabic' }}
           persist-credentials: false
 
       - name: Assert selected release branch and record immutable source SHA
@@ -46,8 +46,8 @@ jobs:
         run: |
           set -euo pipefail
           actual_ref="$(git branch --show-current)"
-          [[ "$actual_ref" == "release/smart-tv-0.4.9" ]] || {
-            echo "::error::Expected release/smart-tv-0.4.9 but checked out $actual_ref"
+          [[ "$actual_ref" == "release/smart-tv-0.4.10-arabic" ]] || {
+            echo "::error::Expected release/smart-tv-0.4.10-arabic but checked out $actual_ref"
             exit 1
           }
           actual_sha="$(git rev-parse HEAD)"
@@ -80,11 +80,11 @@ jobs:
             label="${entry##*:}"
             echo "Building $label ($abi)"
             gradle -PtargetAbi="$abi" :app:assembleRelease
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "unsigned/SmartTVSafety-0.4.9-$label-unsigned.apk"
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "unsigned/SmartTVSafety-0.4.10-$label-unsigned.apk"
           done
           echo "Building Universal APK"
           gradle :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/SmartTVSafety-0.4.9-universal-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/SmartTVSafety-0.4.10-universal-unsigned.apk
 
       - name: Verify ABI payloads before signing
         shell: bash
@@ -99,10 +99,10 @@ jobs:
               exit 1
             }
           }
-          check_abis unsigned/SmartTVSafety-0.4.9-arm32-unsigned.apk "armeabi-v7a"
-          check_abis unsigned/SmartTVSafety-0.4.9-arm64-unsigned.apk "arm64-v8a"
-          check_abis unsigned/SmartTVSafety-0.4.9-x86_64-unsigned.apk "x86_64"
-          check_abis unsigned/SmartTVSafety-0.4.9-universal-unsigned.apk "arm64-v8a,armeabi-v7a,x86_64"
+          check_abis unsigned/SmartTVSafety-0.4.10-arm32-unsigned.apk "armeabi-v7a"
+          check_abis unsigned/SmartTVSafety-0.4.10-arm64-unsigned.apk "arm64-v8a"
+          check_abis unsigned/SmartTVSafety-0.4.10-x86_64-unsigned.apk "x86_64"
+          check_abis unsigned/SmartTVSafety-0.4.10-universal-unsigned.apk "arm64-v8a,armeabi-v7a,x86_64"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -119,7 +119,7 @@ jobs:
       contents: write
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-      RELEASE_TAG: v0.4.9
+      RELEASE_TAG: v0.4.10
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -146,17 +146,17 @@ jobs:
           unset KEYSTORE_B64
 
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.6/SmartTVSafety-0.4.6-universal.apk"
-          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.6.apk"
-          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-0.4.6.apk" | sed -n '1p')"
-          [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='11' versionName='0.4.6'"* ]]
-          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.6.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.9/SmartTVSafety-0.4.9-universal.apk"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.9.apk"
+          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-0.4.9.apk" | sed -n '1p')"
+          [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
+          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.9.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$baseline_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
 
           mkdir -p signed
           for label in arm32 arm64 x86_64 universal; do
-            input="unsigned/SmartTVSafety-0.4.9-$label-unsigned.apk"
-            output="signed/SmartTVSafety-0.4.9-$label.apk"
+            input="unsigned/SmartTVSafety-0.4.10-$label-unsigned.apk"
+            output="signed/SmartTVSafety-0.4.10-$label.apk"
             "$tools/zipalign" -f 4 "$input" "$tmp/aligned-$label.apk"
             "$tools/apksigner" sign --ks "$tmp/release.p12" --ks-type PKCS12 \
               --ks-key-alias tv-safety-release --ks-pass env:ANDROID_RELEASE_KEYSTORE_PASSWORD \
@@ -168,99 +168,33 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$output"
             package="$("$tools/aapt2" dump badging "$output" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='15…4558 tokens truncated… إلى جانب شريط التمرير.
+- قبول الأرقام العربية والفاصلة العشرية في إعداد الحساسية.
 
-            case "$label" in
-              arm32) expected="armeabi-v7a" ;;
-              arm64) expected="arm64-v8a" ;;
-              x86_64) expected="x86_64" ;;
-              universal) expected="arm64-v8a,armeabi-v7a,x86_64" ;;
-            esac
-            actual="$(unzip -Z1 "$output" | sed -n 's#^lib/\([^/]\+\)/.*#\1#p' | sort -u | paste -sd, -)"
-            [[ "$actual" == "$expected" ]] || {
-              echo "::error::Signed APK $label contains $actual, expected $expected"
-              exit 1
-            }
-          done
-          unset ANDROID_RELEASE_KEYSTORE_PASSWORD
-          printf '%s\n' "$baseline_cert" > signed/SIGNER-SHA256.txt
-          (cd signed && sha256sum SmartTVSafety-0.4.9-arm32.apk SmartTVSafety-0.4.9-arm64.apk SmartTVSafety-0.4.9-x86_64.apk SmartTVSafety-0.4.9-universal.apk > SHA256SUMS.txt)
+## 0.4.5 (versionCode 10)
 
-          cat > signed/RELEASE-NOTES.md <<EOF
-          ## Smart TV 0.4.9 - four APK choices
+- إضافة تحذير عند استمرار الظلام وعدم ظهور وجه لمدة أربع ثوانٍ.
+- قياس الإضاءة من إطارات الكاميرا، وليس من الفيديو المعروض أو واجهة التطبيق.
+- إلغاء التحذير عند ظهور وجه أو تحسن الإضاءة.
 
-          All four APKs install the same Android app: `com.yasser.tvdim`, version 0.4.9 (versionCode 14), minimum Android 8.0 (API 26). Choose by your device's CPU ABI:
+## 0.4.4 (versionCode 9)
 
-          | Download | Included native ABI | Suitable devices |
-          |---|---|---|
-          | `SmartTVSafety-0.4.9-arm32.apk` | `armeabi-v7a` | 32-bit ARM Android phones/tablets, including compatible older Samsung tablets such as SM-T585 |
-          | `SmartTVSafety-0.4.9-arm64.apk` | `arm64-v8a` | 64-bit ARM Android phones, tablets and TV devices |
-          | `SmartTVSafety-0.4.9-x86_64.apk` | `x86_64` | Android devices/emulators using 64-bit Intel/AMD processors |
-          | `SmartTVSafety-0.4.9-universal.apk` | All three ABIs above | General choice when the device ABI is unknown; largest download |
+- إمكانية طي شريط المسافة الآمنة وإظهاره بزر سهم.
+- استمرار اكتشاف الوجه والتعتيم حتى عند إخفاء الشريط.
+- الحفاظ على معرّف الحزمة المتوافق مع خط التحديث السابق.
 
-          The three architecture-specific APKs are smaller alternatives. The Universal APK remains available for broad compatibility. Android version alone does not determine ABI; check the device's supported ABI before choosing.
+## 0.4.3 (versionCode 8)
 
-          - Source commit: $SOURCE_SHA
-          - Signing certificate: same verified certificate as the published 0.4.6 baseline.
+- تحديث الواجهة إلى الوضع الليلي مع ألوان مميزة للحالة الآمنة والتحذير والإيقاف.
+- إضافة مؤشر دائري للمسافة وشريط حالة سفلي.
+- تحسين شاشة الاقتراب الشديد ولوحة الإعدادات.
 
-          **Important:** Experimental release. Physical-device installation, camera behaviour and safety performance are not guaranteed. Distance and age are estimates, not a safety guarantee. In-place updates require the same signing certificate as the installed copy.
-          EOF
+## 0.4.2
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: signed-release-package
-          path: signed/
-          if-no-files-found: error
-          retention-days: 7
+- تغيير اسم التطبيق إلى Smart TV Safety.
+- إضافة فحص التحديثات من GitHub Releases.
+- إضافة حماية للأجهزة البطيئة وتحسين التوقيع.
 
-      - name: Publish release and verify every downloadable APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published release."
-            exit 1
-          fi
-          gh release create "$RELEASE_TAG" \
-            signed/SmartTVSafety-0.4.9-arm32.apk \
-            signed/SmartTVSafety-0.4.9-arm64.apk \
-            signed/SmartTVSafety-0.4.9-x86_64.apk \
-            signed/SmartTVSafety-0.4.9-universal.apk \
-            signed/SHA256SUMS.txt signed/SIGNER-SHA256.txt \
-            --target "$SOURCE_SHA" \
-            --title "Smart TV 0.4.9 - ARM32 / ARM64 / x86_64 / Universal" \
-            --notes-file signed/RELEASE-NOTES.md \
-            --repo "$GITHUB_REPOSITORY"
+## 0.4.1 وما قبلها
 
-          published_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')"
-          [[ "$published_sha" == "$SOURCE_SHA" ]]
-
-          tmp="$(mktemp -d)"
-          trap 'rm -rf -- "$tmp"' EXIT
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "SmartTVSafety-0.4.9-*.apk" \
-            --pattern "SHA256SUMS.txt" --pattern "SIGNER-SHA256.txt" --dir "$tmp"
-          (cd "$tmp" && sha256sum --check SHA256SUMS.txt)
-          tools="$ANDROID_HOME/build-tools/34.0.0"
-          expected_cert="$(cat "$tmp/SIGNER-SHA256.txt")"
-          for label in arm32 arm64 x86_64 universal; do
-            apk="$tmp/SmartTVSafety-0.4.9-$label.apk"
-            cert="$("$tools/apksigner" verify --verbose --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
-            [[ "$cert" == "$expected_cert" ]]
-            [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
-            "$tools/zipalign" -c -v 4 "$apk"
-            package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
-          done
-          release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
-          {
-            echo "## Smart TV 0.4.9 published and verified"
-            echo
-            echo "- Release: $release_url"
-            echo "- Source commit: $SOURCE_SHA"
-            echo "- Four APKs downloaded and verified: package/version, signature continuity, alignment and SHA-256."
-            echo "- ABI payloads checked before signing: arm32, arm64, x86_64 and universal."
-          } >> "$GITHUB_STEP_SUMMARY"
+- إصدارات أولية لتقدير قرب الوجه وتعتيم الفيديو، مع وضعي الأطفال والجميع ونموذج تقدير العمر.

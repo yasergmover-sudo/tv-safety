@@ -1,30 +1,51 @@
-# Smart TV: specification
+# مواصفات تي في سيفتي
 
-**Goal:** an Android tablet plays video full-screen. A person approaching the screen triggers stepwise dimming and, at the closest configured threshold, a black in-app screen with paused playback.
+## الهدف
 
-## Behaviour
-- Camera: front camera; frames are analysed on-device and are not stored or uploaded.
-- Face detection: Google ML Kit (bundled model). Distance is estimated from face size and is approximate, not a physical measurement.
-- Age: local ONNX model (FairFace-derived) used only in children-only mode.
-- Dimming: follows configured proximity thresholds; the overlay increases as a face approaches and playback pauses at the closest threshold.
-- Modes: children only (an approximate on-device age classifier selects the child path) or everyone.
-- Settings: sensitivity, local video selection or bundled demo, hide controls, and manual update check.
-- Updates: GitHub Releases metadata is checked; the user explicitly starts download and Android's package installer performs installation.
-- Low light: average luma from the camera frame's Y plane. If the scene stays dark and no face is found for four seconds, a warning indicates that detection may not be working.
+تشغيل فيديو بملء الشاشة على جهاز أندرويد. عند اقتراب شخص من الشاشة، يقلّل التطبيق إضاءة الفيديو تدريجيًا، ثم يوقف التشغيل ويعرض شاشة سوداء داخل التطبيق عند أقرب حد مضبوط.
 
-## Permissions
-- CAMERA: local face and brightness analysis.
-- INTERNET: release metadata and APK download only.
-- REQUEST_INSTALL_PACKAGES: hand off a user-requested update to Android's installer.
+## طريقة العمل
 
-## Automated verification
-- JVM unit and Paparazzi render tests run through `:app:testDebugUnitTest`.
-- Release APK assembly and Android release lint run through `:app:assembleRelease`.
-- The test source currently contains 70 test methods. One demo-video test is conditional and may be skipped when its fixture is unavailable.
+- **الكاميرا:** استخدام الكاميرا الأمامية وتحليل الإطارات على الجهاز فقط. لا تُحفظ الصور ولا تُرفع.
+- **اكتشاف الوجه:** استخدام Google ML Kit المرفق مع التطبيق.
+- **تقدير المسافة:** يعتمد على حجم الوجه داخل إطار الكاميرا؛ هو تقدير تقريبي وليس قياسًا فعليًا.
+- **تقدير العمر:** نموذج ONNX محلي مشتق من FairFace، ويُستخدم في وضع «للأطفال فقط».
+- **التعتيم:** يزيد التعتيم مع الاقتراب، ويتوقف الفيديو عند أقرب حد.
+- **الأوضاع:** «للأطفال فقط» أو «للجميع». تصنيف العمر تقريبي وقد يخطئ.
+- **الإعدادات:** الحساسية، اختيار فيديو محلي أو الفيديو التجريبي، إخفاء عناصر التحكم، وفحص التحديث يدويًا.
+- **الإضاءة الضعيفة:** إذا استمر الظلام ولم يظهر وجه لأربع ثوانٍ، يظهر تحذير بأن الاكتشاف قد لا يعمل.
 
-## Not verified
-- Physical-device behaviour (camera binding, frame rate, video codecs, dimming, thermal load, installation and update) is not established by CI alone.
-- Performance and classifier accuracy across real rooms, lighting, glasses, ages, skin tones and devices have not been validated as a general population claim.
+## التحديثات
 
-## Limits
-Face size is only a rough proxy for distance. Age estimation is approximate and can be biased or wrong. This app is an experimental viewing aid, not a medical device, parental-control guarantee, or substitute for supervision. Arabic (Egyptian) UI.
+- يجلب التطبيق بيانات أحدث إصدار من GitHub Releases.
+- يختار ملف APK وفق ترتيب المعماريات التي يعلنها نظام أندرويد على الجهاز.
+- إذا لم تتوفر معمارية مناسبة أو لم يعرف النظام المعمارية، يختار النسخة الشاملة عند وجودها.
+- يتحقق من حجم الملف وبصمة SHA-256 واسم الحزمة ورقم الإصدار وشهادة التوقيع قبل عرضه على مُثبّت أندرويد.
+- المستخدم هو من يؤكد التثبيت النهائي من شاشة أندرويد.
+
+## الصلاحيات
+
+- CAMERA: اكتشاف الوجه وقياس إضاءة المشهد محليًا.
+- INTERNET: فحص بيانات الإصدار وتنزيل التحديث الذي طلبه المستخدم.
+- REQUEST_INSTALL_PACKAGES: فتح مُثبّت أندرويد بعد طلب المستخدم.
+
+## التحقق الآلي
+
+- اختبارات منطق التطبيق عبر :app:testDebugUnitTest.
+- مقارنة صور الواجهة عبر :app:verifyPaparazziDebug.
+- بناء نسخ Debug وRelease عبر :app:assembleDebug و:app:assembleRelease.
+- التحقق من وجود مكتبات المعماريات المطلوبة داخل الحزم.
+- فحص التوقيع والمحاذاة وبيانات الحزمة وبصمات SHA-256 قبل النشر.
+
+## ما لم تثبته الاختبارات الآلية
+
+- سلوك الكاميرا ومعدل الإطارات على الأجهزة الفعلية.
+- توافق كل أنواع ترميز الفيديو.
+- الأداء واستهلاك الحرارة والبطارية على كل جهاز.
+- دقة تقدير المسافة والعمر في كل ظروف الإضاءة والزوايا والنظارات والأعمار وألوان البشرة.
+- نجاح التثبيت والتحديث فوق كل نسخة سابقة على كل جهاز.
+
+## حدود الاستخدام
+
+حجم الوجه مجرد مؤشر تقريبي للمسافة، وتقدير العمر قد يكون خاطئًا أو متحيزًا. التطبيق تجريبي، وليس جهازًا طبيًا أو ضمانًا للرقابة الأبوية أو بديلًا عن إشراف الكبار.
+

@@ -29,7 +29,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (
         (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.8') ||
-        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.8 release signing')
+        github.event_name == 'push'
       )
     runs-on: ubuntu-24.04
     outputs:
@@ -134,7 +134,7 @@ jobs:
           "$tools/zipalign" -c -v 4 "$tmp/signed.apk"
 
           package="$("$tools/aapt2" dump badging "$tmp/signed.apk" | sed -n '1p')"
-          [[ "$package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.8'"* ]]
+          [[ "$package" == "package: name='com.yasser.tvdim' versionCode='13' versionName='0.4.8'"* ]]
 
           mkdir -p signed
           cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.8-universal.apk
@@ -210,7 +210,7 @@ jobs:
           [[ "$published_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
           "$tools/zipalign" -c -v 4 "$tmp/published/SmartTVSafety-0.4.8-universal.apk"
           published_package="$("$tools/aapt2" dump badging "$tmp/published/SmartTVSafety-0.4.8-universal.apk" | sed -n '1p')"
-          [[ "$published_package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.8'"* ]]
+          [[ "$published_package" == "package: name='com.yasser.tvdim' versionCode='13' versionName='0.4.8'"* ]]
 
           apk_sha="$(awk '{print $1}' "$tmp/published/SHA256SUMS.txt")"
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"

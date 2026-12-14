@@ -41,6 +41,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" "emulator" "system-images;android-26;default;x86_64"
@@ -48,11 +51,18 @@ jobs:
           test -x "$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/platform-tools/adb" version
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            --force --name android-8-api26 --package "system-images;android-26;default;x86_64" --device "pixel"
+            --force --name android-8-api26 --package "system-images;android-26;default;x86_64" \
+            --device "pixel" --path "$ANDROID_AVD_HOME/android-8-api26.avd"
       - name: Boot Android 8.0 and install/launch the app
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          test -f "$ANDROID_AVD_HOME/android-8-api26.ini" || {
+            echo "::error::AVD definition is missing from $ANDROID_AVD_HOME"
+            find "$HOME/.android" -maxdepth 4 -type f -name 'android-8-api26.ini' -o -name config.ini || true
+            exit 1
+          }
           adb="$ANDROID_HOME/platform-tools/adb"
           emulator_log="$RUNNER_TEMP/android-emulator.log"
           "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 -no-window -no-audio \

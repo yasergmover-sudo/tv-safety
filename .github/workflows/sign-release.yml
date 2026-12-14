@@ -43,17 +43,27 @@ jobs:
       - name: Assert selected release branch and record immutable source SHA
         id: source
         shell: bash
+        env:
+          SELECTED_SOURCE_REF: ${{ inputs.source_ref || 'release/smart-tv-0.4.10-arabic' }}
         run: |
           set -euo pipefail
-          actual_ref="$(git branch --show-current)"
-          [[ "$actual_ref" == "release/smart-tv-0.4.10-arabic" ]] || {
-            echo "::error::Expected release/smart-tv-0.4.10-arabic but checked out $actual_ref"
+          [[ "$SELECTED_SOURCE_REF" == "release/smart-tv-0.4.10-arabic" ]] || {
+            echo "::error::Unexpected release source ref: $SELECTED_SOURCE_REF"
             exit 1
           }
           actual_sha="$(git rev-parse HEAD)"
+          remote_sha="$(git ls-remote origin "refs/heads/$SELECTED_SOURCE_REF" | awk 'NR == 1 { print $1 }')"
           [[ "$actual_sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$remote_sha" =~ ^[a-f0-9]{40}$ ]] || {
+            echo "::error::Could not resolve release branch $SELECTED_SOURCE_REF on origin"
+            exit 1
+          }
+          [[ "$actual_sha" == "$remote_sha" ]] || {
+            echo "::error::Checked-out commit $actual_sha does not match $SELECTED_SOURCE_REF head $remote_sha"
+            exit 1
+          }
           echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
-          echo "Release source commit: $actual_sha"
+          echo "Verified release source commit: $actual_sha"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:

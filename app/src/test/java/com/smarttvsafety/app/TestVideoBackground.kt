@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import java.io.File
 
 /**
  * Stable video-frame stand-in for Paparazzi only.
@@ -15,10 +16,15 @@ import android.widget.ImageView
  */
 internal object TestVideoBackground {
     private val frame: Bitmap by lazy {
-        val stream = requireNotNull(
-            TestVideoBackground::class.java.getResourceAsStream("/illustrative_video_frame.jpg")
-        ) { "Missing test resource: illustrative_video_frame.jpg" }
-        stream.use { requireNotNull(BitmapFactory.decodeStream(it)) }
+        val candidates = listOf(
+            File("src/test/resources/illustrative_video_frame.jpg"),
+            File("app/src/test/resources/illustrative_video_frame.jpg")
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: error("Missing Paparazzi video frame. Checked: ${candidates.joinToString()}")
+        requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) {
+            "Could not decode Paparazzi video frame: ${file.absolutePath}"
+        }
     }
 
     fun view(context: Context, darken: Boolean = false): View = FrameLayout(context).apply {

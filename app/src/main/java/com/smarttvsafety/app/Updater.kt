@@ -13,7 +13,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** What the latest GitHub release offers. */
-data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val size: Long, val sha256: String?)
+data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val size: Long, val sha256: String)
 
 /** Pure helpers (unit tested). */
 object UpdateLogic {
@@ -41,7 +41,7 @@ object UpdateLogic {
         val line = (body ?: "").lineSequence().map { it.trim().trimStart('#', '-', '*', ' ') }.firstOrNull { it.isNotEmpty() } ?: ""
         return if (line.length > 110) line.take(107) + "..." else line
     }
-    /** Parses the GitHub "latest release" JSON. Returns null for drafts, prereleases, no .apk asset, or a non-https URL. */
+    /** Parses the GitHub "latest release" JSON. Returns null for drafts, prereleases, missing ABI APKs or unverifiable assets. */
     fun parseRelease(json: String, supportedAbis: List<String>): UpdateInfo? {
         val o = JSONObject(json)
         if (o.optBoolean("draft") || o.optBoolean("prerelease")) return null
@@ -69,11 +69,10 @@ object UpdateLogic {
         val size = selected.optLong("size", -1)
         if (size <= 0L) return null
         val digest = selected.optString("digest", "")
-        val sha = when {
-            digest.isBlank() -> null
-            digest.matches(Regex("(?i)^sha256:[a-f0-9]{64}$")) -> digest.substringAfter(':').lowercase()
-            else -> return null
-        }
+        // A release without a verifiable SHA-256 must not be offered as an update.
+        val sha = if (digest.matches(Regex("(?i)^sha256:[a-f0-9]{64}$"))) {
+            digest.substringAfter(':').lowercase()
+        } else return null
         return UpdateInfo(
             tag.removePrefix("v").removePrefix("V"),
             oneLine(o.optString("body")),
@@ -120,7 +119,7 @@ object Updater {
         } }
         c.disconnect()
         val hex = md.digest().joinToString("") { "%02x".format(it) }
-        val ok = (info.size <= 0 || total == info.size) && (info.sha256 == null || info.sha256 == hex) && isValidUpgrade(ctx, out)
+        val ok = total == info.size && info.sha256 == hex && isValidUpgrade(ctx, out)
         if (ok) out else { out.delete(); null }
     } catch (_: Throwable) { null }
 
@@ -151,3 +150,4 @@ object Updater {
     }
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
 }
+

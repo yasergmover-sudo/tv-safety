@@ -17,6 +17,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
+      - name: Convert illustrative screenshot background to PNG
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -hide_banner -loglevel error -y -i docs/screenshots/illustrative-video-frame.jpg \
+            -frames:v 1 app/src/test/resources/illustrative_video_frame.png
+          test -s app/src/test/resources/illustrative_video_frame.png
+          file app/src/test/resources/illustrative_video_frame.png
       - name: Record Paparazzi snapshots with the illustrative video frame
         run: gradle :app:recordPaparazziDebug
       - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleDebug :app:assembleRelease
@@ -36,7 +48,7 @@ jobs:
           cp "$images/com.smarttvsafety.app_LowLightWarningTest_darkRoomWithNoFaceShowsTheWarning.png" "$docs/low-light.png"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/test/snapshots/images/ docs/screenshots/
+          git add app/src/test/snapshots/images/ docs/screenshots/ app/src/test/resources/
           if git diff --cached --quiet; then
             echo "No screenshot baseline changes to commit."
             exit 0

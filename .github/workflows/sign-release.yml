@@ -5,14 +5,6 @@ on:
     paths:
       - .github/workflows/sign-release.yml
   workflow_dispatch:
-    inputs:
-      source_ref:
-        description: Release branch to build and publish
-        required: true
-        type: choice
-        options:
-          - release/smart-tv-0.4.10-arabic
-        default: release/smart-tv-0.4.10-arabic
 
 permissions:
   contents: read
@@ -25,45 +17,31 @@ jobs:
   build:
     permissions:
       contents: read
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (
-        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.10-arabic') ||
-        github.event_name == 'push'
-      )
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.10-arabic' }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Assert selected release branch and record immutable source SHA
+      - name: Verify and record immutable main commit
         id: source
         shell: bash
-        env:
-          SELECTED_SOURCE_REF: ${{ inputs.source_ref || 'release/smart-tv-0.4.10-arabic' }}
         run: |
           set -euo pipefail
-          [[ "$SELECTED_SOURCE_REF" == "release/smart-tv-0.4.10-arabic" ]] || {
-            echo "::error::Unexpected release source ref: $SELECTED_SOURCE_REF"
-            exit 1
-          }
           actual_sha="$(git rev-parse HEAD)"
-          remote_sha="$(git ls-remote origin "refs/heads/$SELECTED_SOURCE_REF" | awk 'NR == 1 { print $1 }')"
+          expected_sha="$GITHUB_SHA"
           [[ "$actual_sha" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$remote_sha" =~ ^[a-f0-9]{40}$ ]] || {
-            echo "::error::Could not resolve release branch $SELECTED_SOURCE_REF on origin"
-            exit 1
-          }
-          [[ "$actual_sha" == "$remote_sha" ]] || {
-            echo "::error::Checked-out commit $actual_sha does not match $SELECTED_SOURCE_REF head $remote_sha"
+          [[ "$expected_sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$actual_sha" == "$expected_sha" ]] || {
+            echo "::error::Checked-out commit $actual_sha does not match triggering commit $expected_sha"
             exit 1
           }
           echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
-          echo "Verified release source commit: $actual_sha"
+          echo "Verified release source commit on main: $actual_sha"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:

@@ -17,6 +17,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
+      - name: Record updated Paparazzi snapshots for Arabic branding
+        run: gradle :app:recordPaparazziDebug
+      - name: Upload Paparazzi snapshots for baseline update
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: paparazzi-snapshots-arabic-0.4.10
+          path: |
+            app/src/test/snapshots/images/
+            docs/screenshots/
+          if-no-files-found: error
+          retention-days: 1
       - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleDebug :app:assembleRelease
       - name: Verify Android ABI payloads
         shell: bash

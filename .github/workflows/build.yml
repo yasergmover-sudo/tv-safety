@@ -189,6 +189,14 @@ jobs:
           screen_w="${screen_size%x*}"
           screen_h="${screen_size#*x}"
           [[ "$screen_w" =~ ^[0-9]+$ && "$screen_h" =~ ^[0-9]+$ ]]
+          # wm size reports the AVD panel native orientation; input needs the active orientation.
+          rotation="$("$adb" shell dumpsys input | sed -n 's/.*SurfaceOrientation: *\([0-3]\).*/\1/p' | head -n 1)"
+          if [[ "$screen_h" -gt "$screen_w" && "$rotation" =~ ^[13]$ ]]; then
+            tmp="$screen_w"
+            screen_w="$screen_h"
+            screen_h="$tmp"
+          fi
+          echo "Screenshot coordinate space: ${screen_w}x${screen_h} (rotation=${rotation:-unknown})"
           "$adb" shell input tap "$((screen_w / 2))" "$((screen_h / 2))"
           sleep 1
           "$adb" shell screencap -p /sdcard/tv-safety-home.png

@@ -17,8 +17,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
-      - name: Record Paparazzi snapshots for the Arabic app branding
-        run: gradle :app:recordPaparazziDebug
       - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleDebug :app:assembleRelease
       - name: Verify Android ABI payloads
         shell: bash
@@ -52,9 +50,12 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           test -x "$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/platform-tools/adb" version
-          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name android-8-api26 --package "system-images;android-26;default;x86_64" \
-            --device "pixel" --path "$ANDROID_AVD_HOME/android-8-api26.avd"
+            --device "pixel"
+          test -f "$ANDROID_AVD_HOME/android-8-api26.ini"
+          test -f "$ANDROID_AVD_HOME/android-8-api26.avd/config.ini"
+          echo "PASS: Android 8.0 AVD definition and config are present."
       - name: Enable KVM access for the Android emulator
         shell: bash
         run: |

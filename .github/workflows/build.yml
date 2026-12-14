@@ -44,6 +44,9 @@ jobs:
           printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" "emulator" "system-images;android-26;default;x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" version
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force --name android-8-api26 --package "system-images;android-26;default;x86_64" --device "pixel"
       - name: Boot Android 8.0 and install/launch the app
@@ -53,18 +56,18 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 -no-window -no-audio \
             -no-boot-anim -gpu swiftshader_indirect -camera-front emulated -camera-back none \
             > /tmp/android-emulator.log 2>&1 &
-          adb wait-for-device
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
           for attempt in $(seq 1 90); do
-            boot="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            boot="$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
             [[ "$boot" == "1" ]] && break
             sleep 2
           done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]
-          [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "26" ]]
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb shell monkey -p com.yasser.tvdim 1
+          [[ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]
+          [[ "$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')" == "26" ]]
+          "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/platform-tools/adb" shell monkey -p com.yasser.tvdim 1
           sleep 8
-          adb shell pidof com.yasser.tvdim >/dev/null
+          "$ANDROID_HOME/platform-tools/adb" shell pidof com.yasser.tvdim >/dev/null
           echo "PASS: Android API 26 installed the APK and launched the app process."
       - name: APK size
         run: ls -l app/build/outputs/apk/release/

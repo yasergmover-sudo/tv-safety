@@ -1,7 +1,5 @@
 package com.smarttvsafety.app
 
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.view.View
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -16,9 +14,7 @@ class ScreenshotTest {
 
     private fun ui(mode: Mode, state: UiState, panel: Boolean = false, menu: Boolean = false): View {
         val ctx = paparazzi.context
-        val fakeVideo = View(ctx).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
-        }
+        val fakeVideo = TestVideoBackground.view(ctx)
         val s = ScreenUi(ctx, fakeVideo)
         s.setMode(mode); s.render(state, animate = false)
         if (panel) s.onSettingsToggle()
@@ -30,7 +26,7 @@ class ScreenshotTest {
     @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 21, true, "طفل (91%)", 1f)))
     @Test fun update() {
         val ctx = paparazzi.context
-        val fakeVideo = View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())) }
+        val fakeVideo = TestVideoBackground.view(ctx)
         val s = ScreenUi(ctx, fakeVideo)
         s.setMode(Mode.ALL); s.render(UiState(0f, false, 85, true, null, 0.2f), animate = false)
         s.showUpdate("0.4.2", "اسم جديد Smart TV Safety وإصلاح الموديل البطيء", "هيطلب منك أندرويد تسمح بالتثبيت من التطبيق ده مرة واحدة")

@@ -5,55 +5,43 @@ on:
     paths:
       - .github/workflows/sign-release.yml
   workflow_dispatch:
-    inputs:
-      source_ref:
-        description: Release branch to build and publish
-        required: true
-        type: choice
-        options:
-          - release/smart-tv-0.4.9
-        default: release/smart-tv-0.4.9
 
 permissions:
   contents: read
 
 concurrency:
-  group: smart-tv-0.4.9-release
+  group: smart-tv-0.4.10-release
   cancel-in-progress: false
 
 jobs:
   build:
     permissions:
       contents: read
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (
-        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.9') ||
-        github.event_name == 'push'
-      )
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.9' }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Assert selected release branch and record immutable source SHA
+      - name: Verify and record immutable main commit
         id: source
         shell: bash
         run: |
           set -euo pipefail
-          actual_ref="$(git branch --show-current)"
-          [[ "$actual_ref" == "release/smart-tv-0.4.9" ]] || {
-            echo "::error::Expected release/smart-tv-0.4.9 but checked out $actual_ref"
+          actual_sha="$(git rev-parse HEAD)"
+          expected_sha="$GITHUB_SHA"
+          [[ "$actual_sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$expected_sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$actual_sha" == "$expected_sha" ]] || {
+            echo "::error::Checked-out commit $actual_sha does not match triggering commit $expected_sha"
             exit 1
           }
-          actual_sha="$(git rev-parse HEAD)"
-          [[ "$actual_sha" =~ ^[a-f0-9]{40}$ ]]
           echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
-          echo "Release source commit: $actual_sha"
+          echo "Verified release source commit on main: $actual_sha"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -80,11 +68,11 @@ jobs:
             label="${entry##*:}"
             echo "Building $label ($abi)"
             gradle -PtargetAbi="$abi" :app:assembleRelease
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "unsigned/SmartTVSafety-0.4.9-$label-unsigned.apk"
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "unsigned/SmartTVSafety-0.4.10-$label-unsigned.apk"
           done
           echo "Building Universal APK"
           gradle :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/SmartTVSafety-0.4.9-universal-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/SmartTVSafety-0.4.10-universal-unsigned.apk
 
       - name: Verify ABI payloads before signing
         shell: bash
@@ -99,10 +87,10 @@ jobs:
               exit 1
             }
           }
-          check_abis unsigned/SmartTVSafety-0.4.9-arm32-unsigned.apk "armeabi-v7a"
-          check_abis unsigned/SmartTVSafety-0.4.9-arm64-unsigned.apk "arm64-v8a"
-          check_abis unsigned/SmartTVSafety-0.4.9-x86_64-unsigned.apk "x86_64"
-          check_abis unsigned/SmartTVSafety-0.4.9-universal-unsigned.apk "arm64-v8a,armeabi-v7a,x86_64"
+          check_abis unsigned/SmartTVSafety-0.4.10-arm32-unsigned.apk "armeabi-v7a"
+          check_abis unsigned/SmartTVSafety-0.4.10-arm64-unsigned.apk "arm64-v8a"
+          check_abis unsigned/SmartTVSafety-0.4.10-x86_64-unsigned.apk "x86_64"
+          check_abis unsigned/SmartTVSafety-0.4.10-universal-unsigned.apk "arm64-v8a,armeabi-v7a,x86_64"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -119,8 +107,28 @@ jobs:
       contents: write
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-      RELEASE_TAG: v0.4.9
+      RELEASE_TAG: v0.4.10
     steps:
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install and verify Android signing build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          printf 'y\ny\ny\ny\ny\n' | "$sdkmanager" --licenses
+          "$sdkmanager" --install "build-tools;34.0.0"
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          for tool in aapt2 apksigner zipalign; do
+            test -x "$tools/$tool"
+          done
+          "$tools/apksigner" version
+          echo "PASS: Android Build Tools 34.0.0 are installed for the signing job."
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: unsigned-release-inputs
@@ -146,17 +154,17 @@ jobs:
           unset KEYSTORE_B64
 
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.6/SmartTVSafety-0.4.6-universal.apk"
-          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.6.apk"
-          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-0.4.6.apk" | sed -n '1p')"
-          [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='11' versionName='0.4.6'"* ]]
-          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.6.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.9/SmartTVSafety-0.4.9-universal.apk"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.9.apk"
+          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-0.4.9.apk" | sed -n '1p')"
+          [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
+          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.9.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$baseline_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
 
           mkdir -p signed
           for label in arm32 arm64 x86_64 universal; do
-            input="unsigned/SmartTVSafety-0.4.9-$label-unsigned.apk"
-            output="signed/SmartTVSafety-0.4.9-$label.apk"
+            input="unsigned/SmartTVSafety-0.4.10-$label-unsigned.apk"
+            output="signed/SmartTVSafety-0.4.10-$label.apk"
             "$tools/zipalign" -f 4 "$input" "$tmp/aligned-$label.apk"
             "$tools/apksigner" sign --ks "$tmp/release.p12" --ks-type PKCS12 \
               --ks-key-alias tv-safety-release --ks-pass env:ANDROID_RELEASE_KEYSTORE_PASSWORD \
@@ -168,7 +176,7 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$output"
             package="$("$tools/aapt2" dump badging "$output" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='15' versionName='0.4.10'"* ]]
 
             case "$label" in
               arm32) expected="armeabi-v7a" ;;
@@ -184,27 +192,25 @@ jobs:
           done
           unset ANDROID_RELEASE_KEYSTORE_PASSWORD
           printf '%s\n' "$baseline_cert" > signed/SIGNER-SHA256.txt
-          (cd signed && sha256sum SmartTVSafety-0.4.9-arm32.apk SmartTVSafety-0.4.9-arm64.apk SmartTVSafety-0.4.9-x86_64.apk SmartTVSafety-0.4.9-universal.apk > SHA256SUMS.txt)
+          (cd signed && sha256sum SmartTVSafety-0.4.10-arm32.apk SmartTVSafety-0.4.10-arm64.apk SmartTVSafety-0.4.10-x86_64.apk SmartTVSafety-0.4.10-universal.apk > SHA256SUMS.txt)
 
-          cat > signed/RELEASE-NOTES.md <<EOF
-          ## Smart TV 0.4.9 - four APK choices
+          cat > signed/RELEASE-NOTES.md <<'NOTES'
+          ## تي في سيفتي 0.4.10 — اختار النسخة المناسبة لجهازك
 
-          All four APKs install the same Android app: `com.yasser.tvdim`, version 0.4.9 (versionCode 14), minimum Android 8.0 (API 26). Choose by your device's CPU ABI:
+          كل الملفات بتثبت نفس التطبيق. الاختلاف في نوع المعالج اللي كل ملف بيدعمه. التطبيق محتاج Android 8.0 أو أحدث.
 
-          | Download | Included native ABI | Suitable devices |
-          |---|---|---|
-          | `SmartTVSafety-0.4.9-arm32.apk` | `armeabi-v7a` | 32-bit ARM Android phones/tablets, including compatible older Samsung tablets such as SM-T585 |
-          | `SmartTVSafety-0.4.9-arm64.apk` | `arm64-v8a` | 64-bit ARM Android phones, tablets and TV devices |
-          | `SmartTVSafety-0.4.9-x86_64.apk` | `x86_64` | Android devices/emulators using 64-bit Intel/AMD processors |
-          | `SmartTVSafety-0.4.9-universal.apk` | All three ABIs above | General choice when the device ABI is unknown; largest download |
+          | الملف | مناسب لمين؟ |
+          |---|---|
+          | `SmartTVSafety-0.4.10-arm32.apk` | أجهزة أندرويد بمعالج ARM ‏32-bit، وده شائع في بعض الأجهزة الأقدم. |
+          | `SmartTVSafety-0.4.10-arm64.apk` | أجهزة أندرويد بمعالج ARM ‏64-bit، وده شائع في الأجهزة الأحدث. |
+          | `SmartTVSafety-0.4.10-x86_64.apk` | أجهزة أو محاكيات أندرويد بمعالج Intel أو AMD ‏64-bit. |
+          | `SmartTVSafety-0.4.10-universal.apk` | مش عارف نوع جهازك؟ اختار النسخة الشاملة. حجمها أكبر لأنها بتضم المعماريات الثلاثة. |
 
-          The three architecture-specific APKs are smaller alternatives. The Universal APK remains available for broad compatibility. Android version alone does not determine ABI; check the device's supported ABI before choosing.
-
-          - Source commit: $SOURCE_SHA
-          - Signing certificate: same verified certificate as the published 0.4.6 baseline.
-
-          **Important:** Experimental release. Physical-device installation, camera behaviour and safety performance are not guaranteed. Distance and age are estimates, not a safety guarantee. In-place updates require the same signing certificate as the installed copy.
-          EOF
+          **مهم:** ده إصدار تجريبي. التثبيت وسلوك الكاميرا والأداء والسلامة لم يتم التحقق منها على كل الأجهزة الفعلية. المسافة والعمر تقديرات تقريبية وليسا ضمانًا للسلامة. التحديث فوق نسخة موجودة يتطلب نفس شهادة التوقيع.
+          NOTES
+          printf '\n- رقم إصدار أندرويد: 0.4.10 (versionCode 15)\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في إصدار 0.4.9.\n' "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
+          printf '\n### بصمة SHA-256 للملفات\n\n' >> signed/RELEASE-NOTES.md
+          while read -r hash name; do printf -- '- `%s`: `%s`\n' "$name" "$hash"; done < signed/SHA256SUMS.txt >> signed/RELEASE-NOTES.md
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -225,13 +231,13 @@ jobs:
             exit 1
           fi
           gh release create "$RELEASE_TAG" \
-            signed/SmartTVSafety-0.4.9-arm32.apk \
-            signed/SmartTVSafety-0.4.9-arm64.apk \
-            signed/SmartTVSafety-0.4.9-x86_64.apk \
-            signed/SmartTVSafety-0.4.9-universal.apk \
+            signed/SmartTVSafety-0.4.10-arm32.apk \
+            signed/SmartTVSafety-0.4.10-arm64.apk \
+            signed/SmartTVSafety-0.4.10-x86_64.apk \
+            signed/SmartTVSafety-0.4.10-universal.apk \
             signed/SHA256SUMS.txt signed/SIGNER-SHA256.txt \
             --target "$SOURCE_SHA" \
-            --title "Smart TV 0.4.9 - ARM32 / ARM64 / x86_64 / Universal" \
+            --title "تي في سيفتي 0.4.10 - أربع نسخ لأجهزة مختلفة" \
             --notes-file signed/RELEASE-NOTES.md \
             --repo "$GITHUB_REPOSITORY"
 
@@ -241,26 +247,26 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "SmartTVSafety-0.4.9-*.apk" \
+            --pattern "SmartTVSafety-0.4.10-*.apk" \
             --pattern "SHA256SUMS.txt" --pattern "SIGNER-SHA256.txt" --dir "$tmp"
           (cd "$tmp" && sha256sum --check SHA256SUMS.txt)
           tools="$ANDROID_HOME/build-tools/34.0.0"
           expected_cert="$(cat "$tmp/SIGNER-SHA256.txt")"
           for label in arm32 arm64 x86_64 universal; do
-            apk="$tmp/SmartTVSafety-0.4.9-$label.apk"
+            apk="$tmp/SmartTVSafety-0.4.10-$label.apk"
             cert="$("$tools/apksigner" verify --verbose --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
             [[ "$cert" == "$expected_cert" ]]
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$apk"
             package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='15' versionName='0.4.10'"* ]]
           done
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
           {
-            echo "## Smart TV 0.4.9 published and verified"
+            echo "## تي في سيفتي 0.4.10 — تم النشر والتحقق"
             echo
             echo "- Release: $release_url"
             echo "- Source commit: $SOURCE_SHA"
-            echo "- Four APKs downloaded and verified: package/version, signature continuity, alignment and SHA-256."
-            echo "- ABI payloads checked before signing: arm32, arm64, x86_64 and universal."
+            echo "- تم تنزيل وفحص ملفات APK الأربعة: اسم الحزمة، الإصدار، شهادة التوقيع، المحاذاة وبصمات SHA-256."
+            echo "- تم فحص المعماريات قبل التوقيع: ARM32 وARM64 وx86_64 والنسخة الشاملة."
           } >> "$GITHUB_STEP_SUMMARY"

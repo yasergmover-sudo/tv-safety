@@ -95,12 +95,14 @@ class UpdateLogicTest {
         org.junit.Assert.assertEquals("", UpdateLogic.oneLine(null))
     }
     @org.junit.Test fun parsesGithubReleaseJson() {
-        val j = """{"tag_name":"v0.4.2","draft":false,"prerelease":false,"body":"Rename and update check","assets":[{"name":"notes.txt","browser_download_url":"https://x/n.txt"},{"name":"TV-Safety-universal.apk","size":123,"digest":"sha256:ABCDEF","browser_download_url":"https://github.com/a/b/releases/download/v0.4.2/TV-Safety-universal.apk"}]}"""
-        val r = UpdateLogic.parseRelease(j)!!
+        val digest = "a".repeat(64)
+        val j = """{"tag_name":"v0.4.2","draft":false,"prerelease":false,"body":"Rename and update check","assets":[{"name":"notes.txt","browser_download_url":"https://example.com/n.txt"},{"name":"SmartTVSafety-0.4.2-universal.apk","size":123,"digest":"sha256:$digest","browser_download_url":"https://github.com/a/b/releases/download/v0.4.2/SmartTVSafety-0.4.2-universal.apk"}]}"""
+        val r = UpdateLogic.parseRelease(j, listOf("unknown-abi"))!!
         org.junit.Assert.assertEquals("0.4.2", r.version); org.junit.Assert.assertEquals(123L, r.size)
-        org.junit.Assert.assertEquals("abcdef", r.sha256); org.junit.Assert.assertEquals("Rename and update check", r.notes)
-        org.junit.Assert.assertNull(UpdateLogic.parseRelease(j.replace("\"prerelease\":false", "\"prerelease\":true")))
-        org.junit.Assert.assertNull(UpdateLogic.parseRelease(j.replace("https://github.com", "http://github.com")))
-        org.junit.Assert.assertNull(UpdateLogic.parseRelease("{\"tag_name\":\"v0.4.2\",\"assets\":[]}"))
+        org.junit.Assert.assertEquals(digest, r.sha256); org.junit.Assert.assertEquals("Rename and update check", r.notes)
+        org.junit.Assert.assertNull(UpdateLogic.parseRelease(j.replace("\"prerelease\":false", "\"prerelease\":true"), listOf("unknown-abi")))
+        org.junit.Assert.assertNull(UpdateLogic.parseRelease(j.replace("https://github.com", "http://github.com"), listOf("unknown-abi")))
+        org.junit.Assert.assertNull(UpdateLogic.parseRelease("{\"tag_name\":\"v0.4.2\",\"assets\":[]}", listOf("unknown-abi")))
     }
 }
+

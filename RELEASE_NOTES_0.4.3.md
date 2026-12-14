@@ -1,9 +1,10 @@
-## Smart TV Safety 0.4.3: new look
+## تي في سيفتي 0.4.3 — شكل جديد
 
-- Completely redesigned screen: distance gauge, status dock, new colours, clearer "screen off" view.
-- Same detection and dimming behaviour as 0.4.2. Same permissions.
-- Installs over 0.4.x (same signing key).
+- إعادة تصميم الواجهة: مؤشر للمسافة، وشريط للحالة، وألوان جديدة، وشاشة أوضح عند الاقتراب الشديد.
+- لم يتغير أسلوب اكتشاف الوجه أو التعتيم مقارنة بالإصدار 0.4.2، ولم تتغير الصلاحيات.
+- يمكن تثبيته كتحديث فوق إصدارات 0.4.x التي تستخدم شهادة التوقيع نفسها.
 
-Asset: `SmartTVSafety-universal.apk` (arm64 + others).
+ملف التثبيت: SmartTVSafety-universal.apk، ويضم ARM64 ومعماريات أخرى.
 
-Honest limits: the UI was checked with preview renders and 34 unit tests, not on a physical tablet by the author. Distance and age are estimates, not a safety guarantee.
+حدود الإصدار: تمت مراجعة الواجهة بصور معاينة و34 اختبار وحدات، ولم يجرِ مؤلف الإصدار تجربة على تابلت فعلي. المسافة والعمر تقديران، وليسا ضمانًا للسلامة.
+

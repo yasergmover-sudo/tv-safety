@@ -53,21 +53,44 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          emulator_log="$RUNNER_TEMP/android-emulator.log"
           "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 -no-window -no-audio \
-            -no-boot-anim -gpu swiftshader_indirect -camera-front emulated -camera-back none \
-            > /tmp/android-emulator.log 2>&1 &
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+            -no-boot-anim -no-snapshot -wipe-data -memory 2048 -cores 2 \
+            -gpu swiftshader_indirect -camera-front emulated -camera-back none \
+            > "$emulator_log" 2>&1 &
+          emulator_pid=$!
+          if ! timeout 180s "$adb" wait-for-device; then
+            echo "::error::Android emulator did not become visible to ADB within 180 seconds."
+            echo "--- emulator log ---"
+            cat "$emulator_log" || true
+            echo "--- adb devices ---"
+            "$adb" devices -l || true
+            ps -ef | grep -E '[q]emu|[e]mulator' || true
+            kill "$emulator_pid" 2>/dev/null || true
+            exit 1
+          fi
           for attempt in $(seq 1 90); do
-            boot="$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            boot="$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
             [[ "$boot" == "1" ]] && break
             sleep 2
           done
-          [[ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]
-          [[ "$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')" == "26" ]]
-          "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/platform-tools/adb" shell monkey -p com.yasser.tvdim 1
+          if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" != "1" ]]; then
+            echo "::error::Android emulator was detected but did not finish booting within 180 seconds."
+            cat "$emulator_log" || true
+            "$adb" logcat -d -t 200 || true
+            kill "$emulator_pid" 2>/dev/null || true
+            exit 1
+          fi
+          [[ "$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')" == "26" ]]
+          "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
+          "$adb" shell monkey -p com.yasser.tvdim 1
           sleep 8
-          "$ANDROID_HOME/platform-tools/adb" shell pidof com.yasser.tvdim >/dev/null
+          "$adb" shell pidof com.yasser.tvdim >/dev/null || {
+            echo "::error::The app did not remain running on Android API 26."
+            "$adb" logcat -d -t 250 || true
+            exit 1
+          }
           echo "PASS: Android API 26 installed the APK and launched the app process."
       - name: APK size
         run: ls -l app/build/outputs/apk/release/
@@ -79,3 +102,4 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: warn
+

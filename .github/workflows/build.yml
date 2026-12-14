@@ -147,6 +147,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
           out="app/build/actual-app-screenshots"
           mkdir -p "$out"
           # Let the real startup artwork finish, then tap the live player to reveal controls.

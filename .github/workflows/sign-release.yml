@@ -11,14 +11,14 @@ on:
         required: true
         type: choice
         options:
-          - release/smart-tv-0.4.7
-        default: release/smart-tv-0.4.7
+          - release/smart-tv-0.4.8
+        default: release/smart-tv-0.4.8
 
 permissions:
   contents: read
 
 concurrency:
-  group: smart-tv-0.4.7-release
+  group: smart-tv-0.4.8-release
   cancel-in-progress: false
 
 jobs:
@@ -28,8 +28,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (
-        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.7') ||
-        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.7 release signing')
+        (github.event_name == 'workflow_dispatch' && inputs.source_ref == 'release/smart-tv-0.4.8') ||
+        (github.event_name == 'push' && github.event.head_commit.message == 'Run Smart TV 0.4.8 release signing')
       )
     runs-on: ubuntu-24.04
     outputs:
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.7' }}
+          ref: ${{ inputs.source_ref || 'release/smart-tv-0.4.8' }}
           persist-credentials: false
 
       - name: Assert selected release branch and record immutable source SHA
@@ -46,8 +46,8 @@ jobs:
         run: |
           set -euo pipefail
           actual_ref="$(git branch --show-current)"
-          [[ "$actual_ref" == "release/smart-tv-0.4.7" ]] || {
-            echo "::error::Expected release/smart-tv-0.4.7 but checked out $actual_ref"
+          [[ "$actual_ref" == "release/smart-tv-0.4.8" ]] || {
+            echo "::error::Expected release/smart-tv-0.4.8 but checked out $actual_ref"
             exit 1
           }
           actual_sha="$(git rev-parse HEAD)"
@@ -86,7 +86,7 @@ jobs:
       contents: write
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
-      RELEASE_TAG: v0.4.7
+      RELEASE_TAG: v0.4.8
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -134,22 +134,22 @@ jobs:
           "$tools/zipalign" -c -v 4 "$tmp/signed.apk"
 
           package="$("$tools/aapt2" dump badging "$tmp/signed.apk" | sed -n '1p')"
-          [[ "$package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]
+          [[ "$package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.8'"* ]]
 
           mkdir -p signed
-          cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.7-universal.apk
+          cp "$tmp/signed.apk" signed/SmartTVSafety-0.4.8-universal.apk
           printf '%s\n' "$cert" > signed/SIGNER-SHA256.txt
-          (cd signed && sha256sum SmartTVSafety-0.4.7-universal.apk > SHA256SUMS.txt)
+          (cd signed && sha256sum SmartTVSafety-0.4.8-universal.apk > SHA256SUMS.txt)
           apk_sha="$(awk '{print $1}' signed/SHA256SUMS.txt)"
           cat > signed/RELEASE-NOTES.md <<EOF
-          ## Smart TV 0.4.7
+          ## Smart TV 0.4.8
 
           - Updated the application and launcher name to Smart TV.
           - Fixed startup safety fast-path gating.
           - Added fallback to the bundled demo when a selected video is unavailable or cannot be decoded.
           - Recycled temporary camera-frame and face-crop bitmaps.
           - Android package: com.yasser.tvdim
-          - Android version: 0.4.7 (versionCode 12)
+          - Android version: 0.4.8 (versionCode 13)
           - Source commit: $SOURCE_SHA
           - Signing certificate: verified against the published 0.4.6 APK and configured certificate.
 
@@ -179,11 +179,11 @@ jobs:
           fi
 
           gh release create "$RELEASE_TAG" \
-            signed/SmartTVSafety-0.4.7-universal.apk \
+            signed/SmartTVSafety-0.4.8-universal.apk \
             signed/SHA256SUMS.txt \
             signed/SIGNER-SHA256.txt \
             --target "$SOURCE_SHA" \
-            --title "Smart TV 0.4.7" \
+            --title "Smart TV 0.4.8" \
             --notes-file signed/RELEASE-NOTES.md \
             --repo "$GITHUB_REPOSITORY"
 
@@ -197,30 +197,30 @@ jobs:
           trap 'rm -rf -- "$tmp"' EXIT
           mkdir -p "$tmp/published"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "SmartTVSafety-0.4.7-universal.apk" \
+            --pattern "SmartTVSafety-0.4.8-universal.apk" \
             --pattern "SHA256SUMS.txt" \
             --pattern "SIGNER-SHA256.txt" \
             --dir "$tmp/published"
 
           (cd "$tmp/published" && sha256sum --check SHA256SUMS.txt)
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          published_cert="$("$tools/apksigner" verify --verbose --print-certs "$tmp/published/SmartTVSafety-0.4.7-universal.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          published_cert="$("$tools/apksigner" verify --verbose --print-certs "$tmp/published/SmartTVSafety-0.4.8-universal.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           expected_cert="$(cat "$tmp/published/SIGNER-SHA256.txt")"
           [[ "$published_cert" == "$expected_cert" ]]
           [[ "$published_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
-          "$tools/zipalign" -c -v 4 "$tmp/published/SmartTVSafety-0.4.7-universal.apk"
-          published_package="$("$tools/aapt2" dump badging "$tmp/published/SmartTVSafety-0.4.7-universal.apk" | sed -n '1p')"
-          [[ "$published_package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.7'"* ]]
+          "$tools/zipalign" -c -v 4 "$tmp/published/SmartTVSafety-0.4.8-universal.apk"
+          published_package="$("$tools/aapt2" dump badging "$tmp/published/SmartTVSafety-0.4.8-universal.apk" | sed -n '1p')"
+          [[ "$published_package" == "package: name='com.yasser.tvdim' versionCode='12' versionName='0.4.8'"* ]]
 
           apk_sha="$(awk '{print $1}' "$tmp/published/SHA256SUMS.txt")"
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
           {
-            echo "## Smart TV 0.4.7 published and verified"
+            echo "## Smart TV 0.4.8 published and verified"
             echo
             echo "- Release: $release_url"
             echo "- Source commit: $SOURCE_SHA"
             echo "- Package: com.yasser.tvdim"
-            echo "- Version: 0.4.7 (versionCode 12)"
+            echo "- Version: 0.4.8 (versionCode 13)"
             echo "- APK SHA-256: $apk_sha"
             echo "- Published APK was downloaded and its signature, alignment, metadata and checksum were verified."
           } >> "$GITHUB_STEP_SUMMARY"

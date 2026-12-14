@@ -41,9 +41,9 @@ jobs:
           set -euo pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" "emulator" "system-images;android-26;default;x86_64"
+            "platform-tools" "emulator" "system-images;android-26;default;armeabi-v7a"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            --force --name android-8-api26 --package "system-images;android-26;default;x86_64" --device "pixel"
+            --force --name android-8-api26 --package "system-images;android-26;default;armeabi-v7a" --device "pixel"
       - name: Boot Android 8.0 and install/launch the app
         shell: bash
         run: |

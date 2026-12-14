@@ -1,84 +1,101 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smart TV - مشغل فيديو مع تنبيه الاقتراب من الشاشة | أندرويد</title>
-<meta name="description" content="Smart TV تطبيق أندرويد تجريبي يشغّل الفيديو ويقدّر اقتراب الوجه من الشاشة محليًا باستخدام الكاميرا الأمامية. تقدير المسافة والعمر تقريبي ولا يضمن السلامة.">
-<meta name="keywords" content="Smart TV, تي في سيفتي, حماية الأطفال من التلفزيون, قرب الشاشة, تقدير الاقتراب من الشاشة, تطبيق أندرويد مجاني, tv safety app, child screen distance">
-<link rel="canonical" href="https://yasergmover-sudo.github.io/tv-safety/">
-<style>
-  body { font-family: Tahoma, Arial, sans-serif; background: #FFF8F3; color: #22302D; margin: 0; line-height: 1.8; }
-  .wrap { max-width: 640px; margin: 0 auto; padding: 24px 20px 48px; }
-  h1 { color: #003734; font-size: 30px; margin: 16px 0 4px; }
-  .sub { color: #6F7D79; font-size: 17px; margin-bottom: 24px; }
-  .btn { display: block; background: #003734; color: #fff !important; text-align: center; font-size: 21px; font-weight: bold; padding: 18px; border-radius: 16px; text-decoration: none; margin: 24px 0 8px; }
-  .meta { text-align: center; color: #6F7D79; font-size: 14px; margin-bottom: 32px; }
-  .card { background: #fff; border: 1px solid #EADDCE; border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; }
-  .card h2 { color: #003734; font-size: 19px; margin: 0 0 8px; }
-  ol, ul { padding-right: 22px; margin: 8px 0; }
-  .note { background: #FBEBDD; border-color: #E8721C; }
-  .note h2 { color: #9C4400; }
-  a { color: #003734; }
-  .en { direction: ltr; text-align: left; color: #6F7D79; font-size: 14px; }
-  .shots { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0; }
-  .shots img { width: 300px; border-radius: 12px; border: 1px solid #EADDCE; flex: 0 0 auto; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1720">
+  <title>تي في سيفتي | تشغيل الفيديو والتنبيه عند الاقتراب</title>
+  <meta name="description" content="تي في سيفتي تطبيق أندرويد تجريبي يشغّل الفيديو ويقدّر اقتراب الوجه من الشاشة بالكاميرا الأمامية. الواجهة بالعربية، والتحليل محلي على الجهاز.">
+  <style>
+    :root { color-scheme: light; font-family: Tahoma, Arial, sans-serif; background: #f4f6f5; color: #17252b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.85; }
+    .wrap { width: min(860px, 100% - 32px); margin: auto; padding: 28px 0 56px; }
+    header { background: #0b1720; color: #fff; padding: 34px 24px; border-radius: 22px; }
+    h1 { margin: 0 0 8px; font-size: 32px; }
+    h2 { font-size: 22px; margin: 0 0 12px; }
+    p { margin: 8px 0 16px; }
+    .muted { color: #53636a; }
+    header .muted { color: #cfdbdf; }
+    .button { display: block; padding: 14px 18px; border-radius: 13px; background: #e5a33b; color: #17252b; font-weight: bold; text-decoration: none; text-align: center; margin-top: 20px; }
+    .card { background: #fff; border: 1px solid #dfe7e4; border-radius: 18px; padding: 20px; margin-top: 18px; }
+    .warning { border-color: #e9c58c; background: #fff8e9; }
+    .downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .download { display: block; border: 1px solid #d7e0dc; border-radius: 13px; padding: 14px; color: #173c36; text-decoration: none; background: #fbfdfc; }
+    .download b { display: block; direction: ltr; text-align: right; }
+    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .shots img { width: 100%; border-radius: 12px; border: 1px solid #e1e7e4; }
+    ol, ul { padding-right: 24px; }
+    code { direction: ltr; unicode-bidi: embed; }
+    footer { text-align: center; color: #66757a; padding-top: 24px; font-size: 14px; }
+  </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Smart TV</h1>
-  <p class="sub">تطبيق أندرويد مجاني يعرض تنبيهًا تجريبيًا عند تقدير الاقتراب من الشاشة أثناء تشغيل الفيديو.</p>
+  <main class="wrap">
+    <header>
+      <h1>تي في سيفتي | Smart TV</h1>
+      <p class="muted">مشغّل فيديو لأندرويد مع تنبيه تجريبي عند اقتراب الوجه من الشاشة.</p>
+      <p class="muted">الإصدار 0.4.10 · أندرويد 8.0 أو أحدث · كاميرا أمامية</p>
+      <a class="button" href="https://github.com/yasergmover-sudo/tv-safety/releases/tag/v0.4.10">تحميل ملفات الإصدار 0.4.10</a>
+    </header>
 
-  <a class="btn" href="https://github.com/yasergmover-sudo/tv-safety/releases/latest">تحميل التطبيق (APK) مجانا</a>
-  <p class="meta">الإصدار 0.4.7 · أندرويد 8 أو أحدث · كاميرا أمامية · تابلت بالعرض</p>
+    <section class="card warning">
+      <h2>اختار ملف التحميل المناسب</h2>
+      <p>كل الملفات بتثبت نفس التطبيق. الاختلاف في نوع المعالج اللي الملف بيدعمه:</p>
+      <div class="downloads">
+        <a class="download" href="https://github.com/yasergmover-sudo/tv-safety/releases/download/v0.4.10/SmartTVSafety-0.4.10-arm32.apk"><b>ARM32</b>لأجهزة أندرويد بمعالج ARM ‏32-bit.</a>
+        <a class="download" href="https://github.com/yasergmover-sudo/tv-safety/releases/download/v0.4.10/SmartTVSafety-0.4.10-arm64.apk"><b>ARM64</b>لأجهزة أندرويد بمعالج ARM ‏64-bit.</a>
+        <a class="download" href="https://github.com/yasergmover-sudo/tv-safety/releases/download/v0.4.10/SmartTVSafety-0.4.10-x86_64.apk"><b>x86_64</b>لأجهزة بمعالج Intel أو AMD ‏64-bit.</a>
+        <a class="download" href="https://github.com/yasergmover-sudo/tv-safety/releases/download/v0.4.10/SmartTVSafety-0.4.10-universal.apk"><b>Universal — النسخة الشاملة</b>مش عارف نوع جهازك؟ اختار دي. حجمها أكبر لأنها تضم الأنواع الثلاثة.</a>
+      </div>
+      <p><strong>ملحوظة:</strong> لازم أندرويد 8.0 أو أحدث. إصدار أندرويد وحده مش كفاية لمعرفة نوع المعالج. لو محتار، نزّل Universal.</p>
+    </section>
 
-  <div class="card">
-    <h2>شكل التطبيق</h2>
-    <div class="shots">
-      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/safe.png" alt="مسافة آمنة">
-      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/dim.png" alt="الشاشة بتعتم">
-      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/off.png" alt="الشاشة مقفولة">
-      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/menu.png" alt="قائمة الإعدادات والوضع">
-      <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/low-light.png" alt="تحذير الإضاءة الضعيفة">
-    </div>
-  </div>
+    <section class="card">
+      <h2>التطبيق بيعمل إيه؟</h2>
+      <ul>
+        <li>يشغّل فيديو بملء الشاشة من الجهاز أو فيديو تجريبي.</li>
+        <li>يحلّل الكاميرا الأمامية على الجهاز نفسه، من غير حفظ أو إرسال صور الكاميرا.</li>
+        <li>يعرض تقديرًا للمسافة، ويقلّل إضاءة الفيديو تدريجيًا عند الاقتراب.</li>
+        <li>عند الاقتراب الشديد، يوقف الفيديو ويعرض شاشة سوداء داخل التطبيق. مش بيطفي التابلت.</li>
+        <li>فيه وضع للأطفال فقط ووضع للجميع، مع تحذير عند ضعف الإضاءة.</li>
+      </ul>
+    </section>
 
-  <div class="card">
-    <h2>إزاي بيشتغل؟</h2>
-    <ul>
-      <li>التطبيق بيشغل فيديو على الشاشة كلها زي التلفزيون.</li>
-      <li>الكاميرا الأمامية بتكتشف الوجوه على الجهاز نفسه، ومفيش أي صورة بتتبعت أو بتتحفظ.</li>
-      <li>لو حد قرب من الشاشة، الإضاءة بتقل على مراحل، ولو فضل قريب التطبيق بيعرض شاشة سودة ويوقف الفيديو (مش بيطفي التابلت نفسه).</li>
-      <li>وضعان: للأطفال بس، أو لكل اللي قاعدين.</li>
-      <li>فيه مقياس مسافة بالسنتيمتر، وإعداد حساسية، وفيه زر جوه التطبيق يحدّث لآخر إصدار.</li>
-    </ul>
-  </div>
+    <section class="card">
+      <h2>شكل التطبيق</h2>
+      <div class="shots">
+        <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/safe.png" alt="حالة المسافة الآمنة" loading="lazy">
+        <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/dim.png" alt="تعتيم الفيديو عند الاقتراب" loading="lazy">
+        <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/off.png" alt="إيقاف الفيديو عند الاقتراب الشديد" loading="lazy">
+        <img src="https://raw.githubusercontent.com/yasergmover-sudo/tv-safety/main/docs/screenshots/settings.png" alt="إعدادات التطبيق" loading="lazy">
+      </div>
+      <p class="muted">الصور دي لقطات اختبار للواجهة، وليست دليلًا على تجربة التطبيق على جهاز فعلي.</p>
+    </section>
 
-  <div class="card">
-    <h2>خطوات التثبيت</h2>
-    <ol>
-      <li>دوس على زرار التحميل فوق من تابلت أندرويد.</li>
-      <li>لما التحميل يخلص، افتح الملف من إشعارات التحميل.</li>
-      <li>أندرويد هيسألك "السماح بالتثبيت من هذا المصدر"، وافق مرة واحدة (ده طبيعي لأي تطبيق بينزل من بره متجر بلاي).</li>
-      <li>دوس تثبيت، وبعدين افتح التطبيق ووافق على إذن الكاميرا.</li>
-    </ol>
-  </div>
+    <section class="card">
+      <h2>خطوات التثبيت</h2>
+      <ol>
+        <li>اختار نسخة المعالج المناسبة من الروابط فوق. لو مش عارف، اختار Universal.</li>
+        <li>بعد التحميل، افتح ملف APK من إشعارات التنزيل أو مدير الملفات.</li>
+        <li>لو أندرويد طلب السماح بالتثبيت من المصدر ده، افتح الإعداد واسمح للمتصفح أو مدير الملفات.</li>
+        <li>ارجع لملف APK واضغط تثبيت.</li>
+        <li>افتح التطبيق واسمح باستخدام الكاميرا.</li>
+      </ol>
+    </section>
 
-  <div class="card note">
-    <h2>ملاحظة صريحة عن تحذير "مصدر غير موثوق"</h2>
-    <p>أندرويد بيعرض تحذير لأي تطبيق بينزل من بره متجر بلاي، وده طبيعي ومش معناه إن فيه مشكلة. الكود كله مفتوح تقدر تشوفه بنفسك على
-    <a href="https://github.com/yasergmover-sudo/tv-safety">صفحة المشروع على GitHub</a>.
-    الاتصال بالإنترنت مخصص للتحقق من إصدار أحدث وتنزيله عند طلب المستخدم. تحليل الكاميرا يتم محليًا حسب تصميم التطبيق.</p>
-    <p><b>لو عندك نسخة 0.4.6:</b> إصدار 0.4.7 يحافظ على معرّف الحزمة <code>com.yasser.tvdim</code> ومقصود به الاستمرار على نفس خط التوقيع. عند تطابق شهادة التوقيع، يمكن تثبيته كتحديث فوق 0.4.6 دون حذف الإعدادات أو الفيديو المحفوظ. لا تمسح التطبيق قبل التحقق من تطابق شهادة APK مع النسخة المثبتة.</p>
-    <p><b>لو عندك إصدار أقدم من 0.4.6:</b> إصدار 0.4.6 أدخل شهادة توقيع جديدة، لذلك قد لا يقبل أندرويد تثبيت 0.4.7 فوق الإصدارات الأقدم. راجع ملاحظات الإصدار 0.4.6 قبل التحديث، وخذ نسخة من إعداداتك واختيار الفيديو إن أمكن.</p>
-    <p>التطبيق نموذج تجريبي: تقدير المسافة والعمر تقريبي، وليس ضمانًا للسلامة. لم يتم التحقق من السلوك على مجموعة أجهزة فعلية، ونجاح الاختبارات الآلية لا يثبت أداء الكاميرا على كل جهاز.</p>
-  </div>
+    <section class="card">
+      <h2>الخصوصية والتنبيهات</h2>
+      <p>صور الكاميرا تُحلّل محليًا على الجهاز ولا تُحفظ أو تُرسل. الاتصال بالإنترنت يُستخدم لفحص التحديث وتنزيله عند طلب المستخدم.</p>
+      <p>التطبيق تجريبي. تقدير المسافة والعمر تقريبي وقد يخطئ، ولا يضمن السلامة أو يغني عن إشراف الكبار.</p>
+    </section>
 
-  <div class="card">
-    <h2>English</h2>
-    <p class="en">Smart TV is an experimental Android video player that estimates face proximity locally and dims playback in steps. Distance and age estimates are approximate and are not a safety guarantee. Camera frames are analysed in memory on the device. The app does not display a camera preview, save camera frames, or send them over the network. The app uses the internet for one thing only: checking GitHub Releases for a newer version and downloading it when you tap update. Needs Android 8.0+, a front camera and a tablet in landscape. Distance and age are estimates, not a safety guarantee. Download the APK above, allow "install from this source" once, and install. Source: <a href="https://github.com/yasergmover-sudo/tv-safety">github.com/yasergmover-sudo/tv-safety</a>.</p>
-  </div>
-</div>
+    <section class="card">
+      <h2>مصدر المشروع</h2>
+      <p><a href="https://github.com/yasergmover-sudo/tv-safety">الكود المصدري على GitHub</a> · <a href="https://github.com/yasergmover-sudo/tv-safety/releases">كل الإصدارات</a></p>
+    </section>
+    <footer>تي في سيفتي · مشروع مفتوح المصدر · أندرويد 8.0 أو أحدث</footer>
+  </main>
 </body>
 </html>
+

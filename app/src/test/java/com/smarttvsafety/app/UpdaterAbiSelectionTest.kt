@@ -83,5 +83,11 @@ class UpdaterAbiSelectionTest {
         assets.getJSONObject(0).put("browser_download_url", "http://github.com/untrusted.apk")
         assertNull(UpdateLogic.parseRelease(json.toString(), listOf("arm64-v8a")))
     }
+
+    @Test fun missingSha256DigestIsRejected() {
+        val json = JSONObject(release("SmartTVSafety-0.4.10-arm64.apk"))
+        json.getJSONArray("assets").getJSONObject(0).put("digest", "")
+        assertNull(UpdateLogic.parseRelease(json.toString(), listOf("arm64-v8a")))
+    }
 }
 

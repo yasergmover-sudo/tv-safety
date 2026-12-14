@@ -9,6 +9,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -16,8 +17,65 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
-      - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleRelease
+      - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleDebug :app:assembleRelease
+      - name: Verify Android ABI payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -Z1 "$apk" > /tmp/apk-entries.txt
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            grep -q "^lib/$abi/" /tmp/apk-entries.txt || {
+              echo "::error::APK does not contain native libraries for $abi"
+              exit 1
+            }
+          done
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            grep -q "^lib/$abi/libonnxruntime.so$" /tmp/apk-entries.txt || {
+              echo "::error::ONNX Runtime library is missing for $abi"
+              exit 1
+            }
+          done
+          echo "PASS: ARM32, ARM64 and x86_64 ONNX Runtime libraries are packaged."
+      - name: Install Android 8.0 emulator image
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "emulator" "system-images;android-26;default;x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --force --name android-8-api26 --package "system-images;android-26;default;x86_64" --device "pixel"
+      - name: Boot Android 8.0 and install/launch the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd android-8-api26 -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -camera-front emulated -camera-back none \
+            > /tmp/android-emulator.log 2>&1 &
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          for attempt in $(seq 1 90); do
+            boot="$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            [[ "$boot" == "1" ]] && break
+            sleep 2
+          done
+          [[ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]
+          [[ "$("$ANDROID_HOME/platform-tools/adb" shell getprop ro.build.version.sdk | tr -d '\r')" == "26" ]]
+          "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/platform-tools/adb" shell monkey -p com.yasser.tvdim 1
+          sleep 8
+          "$ANDROID_HOME/platform-tools/adb" shell pidof com.yasser.tvdim >/dev/null
+          echo "PASS: Android API 26 installed the APK and launched the app process."
       - name: APK size
         run: ls -l app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: tvsafety-unsigned, path: app/build/outputs/apk/release/app-release-unsigned.apk }
+        if: always()
+        with:
+          name: tvsafety-test-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: warn

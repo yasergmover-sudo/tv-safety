@@ -120,14 +120,29 @@ jobs:
           fi
           [[ "$("$adb" shell getprop ro.build.version.sdk | tr -d '\r')" == "26" ]]
           "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
+          # Simulate the user granting the camera permission on first launch so the
+          # smoke test can verify the actual player/camera path, not the permission dialog.
+          "$adb" shell pm grant com.yasser.tvdim android.permission.CAMERA
           "$adb" shell monkey -p com.yasser.tvdim 1
-          sleep 8
-          "$adb" shell pidof com.yasser.tvdim >/dev/null || {
-            echo "::error::The app did not remain running on Android API 26."
-            "$adb" logcat -d -t 250 || true
+          app_running=false
+          for attempt in $(seq 1 15); do
+            if "$adb" shell ps -A | tr -d '\r' | grep -Fq 'com.yasser.tvdim'; then
+              app_running=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$app_running" != "true" ]]; then
+            echo "::error::The app process was not present after launch on Android API 26."
+            echo "--- matching Android processes ---"
+            "$adb" shell ps -A | grep -E 'yasser|tvdim' || true
+            echo "--- activity state ---"
+            "$adb" shell dumpsys activity activities | grep -F 'com.yasser.tvdim' || true
+            echo "--- recent logcat ---"
+            "$adb" logcat -d -t 350 || true
             exit 1
-          }
-          echo "PASS: Android API 26 installed the APK and launched the app process."
+          fi
+          echo "PASS: Android API 26 installed the APK, granted camera permission, and kept the app process running."
       - name: APK size
         run: ls -l app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

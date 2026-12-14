@@ -1,43 +1,51 @@
-# Smart TV — design system
+# دليل تصميم تي في سيفتي
 
-## Product context
-Android landscape media player with local front-camera analysis. The UI overlays a playing video and must remain legible at viewing distance. Arabic (Egyptian), RTL, dark-only.
+## سياق التطبيق
 
-## Visual direction
-A calm, restrained control surface rather than a decorative dashboard. Keep the video visible; controls should be compact and disappear during idle playback.
+مشغل فيديو لأجهزة أندرويد يعمل بالعرض الأفقي. يحلل الكاميرا الأمامية محليًا، ويعرض حالة المسافة فوق الفيديو. الواجهة الأساسية بالعربية المصرية واتجاهها من اليمين إلى اليسار.
 
-## Tokens
-- Ink Night: `#070B14`, background and screen-off state.
-- Glass Slate: `#0E1626` at approximately 80% opacity, panels.
-- Hairline: white at 15%, separators and panel outlines.
-- Mint Signal: `#5EEAD4`, safe state and selected mode.
-- Amber Warning: `#FFB020`, dimming and low-light warnings.
-- Coral Alert: `#FF6B6B`, screen-off warning.
-- Cloud: `#F8FAFC`, primary text.
-- Mist: `#B6C2D4`, secondary text.
+## الاتجاه البصري
 
-## Typography and layout
-- Status 34sp bold; distance 40sp bold; detail 19sp; buttons 20sp; brand 24sp.
-- Keep primary status and distance readable at 1–3 m.
-- RTL layout: brand at the right, controls at the left, status dock anchored at the bottom.
-- On narrow landscape screens, stack status and gauge; settings actions must wrap rather than overflow.
-- Minimum text target 16sp except intentionally compact utility labels.
+واجهة هادئة وواضحة، وليست لوحة تحكم مزدحمة. يظل الفيديو هو العنصر الأساسي، وتختفي أدوات التحكم عند عدم استخدامها.
 
-## Components
-- Distance gauge: 270-degree ring, 14dp stroke, approximate centimetres at centre.
-- Status dock: wide translucent panel, rounded 36dp corners; gauge on RTL start with status and mode beside it.
-- Mode selector: two pill buttons; selected mode uses mint fill with dark text.
-- Header: compact Smart TV wordmark and one menu button.
-- Screen-off view: Ink Night background, Coral Alert ring and a clear move-back instruction.
-- Dark fades protect header/footer legibility over varied video frames.
+## ألوان الواجهة
 
-## Accessibility and interaction
-- Preserve logical RTL focus order and descriptive labels for icon-only controls.
-- Touch targets should be comfortably usable on tablets; avoid placing controls close to system gestures.
-- Colour is never the only indicator of state: retain text labels and symbols.
-- Respect Android font scaling and test narrow landscape configurations.
+- خلفية ليلية #070B14 لحالة المشاهدة والشاشة السوداء.
+- سطح البطاقات #0E1626 بشفافية مناسبة حتى يظل الفيديو ظاهرًا.
+- لون الحالة الآمنة #5EEAD4.
+- لون التحذير والتعتيم #FFB020.
+- لون الاقتراب الشديد #FF6B6B.
+- النص الأساسي #F8FAFC.
+- النص الثانوي #B6C2D4.
 
-## Image assets
-- `docs/brand/banner.svg`: vector brand banner; decorative only, not a screenshot of the running app.
-- `docs/brand/icon.png`: brand illustration; Android launcher artwork remains in `app/src/main/res`.
-- `docs/screenshots/`: Paparazzi-rendered UI fixtures, not camera recordings or physical-device screenshots.
+## الخطوط والتخطيط
+
+- النصوص الأساسية كبيرة وواضحة من مسافة المشاهدة.
+- اتجاه الواجهة RTL، والعلامة أعلى اليمين، والقائمة أعلى اليسار، وشريط المسافة أسفل الشاشة.
+- في الشاشات الضيقة يظهر النص فوق مؤشر المسافة بدلًا من وضعه بجانبه.
+- الأزرار تلتف أو تترتب رأسيًا بدلًا من الخروج خارج حدود الشاشة.
+- لا تعتمد دلالة الحالة على اللون وحده؛ يجب أن يظهر معها نص واضح.
+
+## المكونات
+
+- مؤشر دائري بزاوية 270 درجة يعرض تقدير المسافة بالسنتيمتر.
+- شريط حالة سفلي شفاف نسبيًا، ويمكن طيه أثناء المشاهدة.
+- اختيار وضعين: «للجميع» و«للأطفال فقط».
+- قائمة صغيرة للإعدادات والوضع.
+- شاشة سوداء داخل التطبيق عند الاقتراب الشديد، مع تعليمات للابتعاد.
+- تحذير مستقل عند ضعف الإضاءة وعدم ظهور وجه.
+
+## سهولة الاستخدام وإتاحة الوصول
+
+- الحفاظ على ترتيب تركيز منطقي واتجاه قراءة عربي.
+- توفير وصف للأزرار التي تعتمد على الأيقونات فقط.
+- إبقاء مساحات اللمس مناسبة للتابلت.
+- عدم استخدام اللون وحده لتوضيح الحالة.
+- احترام تكبير الخط واختبار الشاشات الضيقة.
+
+## الصور
+
+- docs/brand/banner.svg هو شعار توضيحي وليس لقطة من تشغيل التطبيق.
+- docs/brand/icon.png هو الرسم الخاص بالهوية.
+- الصور في docs/screenshots/ ناتجة عن اختبارات الواجهة، وليست تسجيلات كاميرا أو صورًا من جهاز فعلي.
+

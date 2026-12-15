@@ -1,5 +1,12 @@
 # سجل التغييرات
 
+## 0.4.12 (versionCode 17)
+- Says out loud when the camera is covered or its permission is gone, with its own switch, and shows the same on screen. The app no longer looks like it is protecting a screen it cannot see.
+- Updates are found by themselves: a daily check, compared by versionCode, the download happens in the background with a percentage, and one tap opens Android's own install prompt.
+- The release's signer is checked before anything is downloaded, so an APK that could never install is never fetched.
+- A partial download resumes instead of starting over; a failed check or download retries on the next run.
+- If Android blocks installs from the app, the install button takes him straight to that setting.
+
 ## 0.4.11 (versionCode 16)
 - Spoken distance warnings: 15 recorded Arabic lines in three stages (slightly close, still coming, screen off), plus a countdown before the screen turns off and a praise line when the child backs away.
 - Never the same line twice in a row: each warning is drawn from its stage's pool, skipping the one just used.

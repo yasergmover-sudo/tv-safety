@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -261,39 +262,79 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (checking) return
-        if (!manual && now - prefs.getLong("last_check", 0L) < 12 * 3600_000L) return
+        if (!manual && !UpdateLogic.shouldAutoCheck(prefs.getLong("last_check", 0L), now)) return
         checking = true
         if (manual) ui.setCheckStatus("بيدوّر…")
         netExecutor.execute {
             val info = Updater.fetchLatest()
-            if (info != null || manual) prefs.edit().putLong("last_check", now).apply()
+            // Newer means a higher versionCode, the number Android itself compares.
+            val newer = info != null && (UpdateLogic.newerCode(info.versionCode, installedVersionCode()) ||
+                UpdateLogic.isNewer(info.version, localVersion()))
+            // Check the published signer first, so an APK that could never install is never downloaded.
+            var signerMismatch = false
+            if (info != null && newer) {
+                val published = Updater.fetchSignerSha256(info)
+                val mine = Updater.installedSignerSha256(this)
+                signerMismatch = published != null && mine != null && published != mine
+            }
             runOnUiThread {
                 checking = false
                 if (isFinishing) return@runOnUiThread
-                if (info != null && UpdateLogic.isNewer(info.version, localVersion())) {
-                    pendingUpdate = info; downloadedApk = null
-                    ui.setCheckStatus("")
-                    val ok = Updater.canInstall(this)
-                    ui.showUpdate(info.version, info.notes.ifEmpty { "نسخة أحدث من التطبيق" }, if (ok) "" else "هيطلب منك أندرويد تسمح بالتثبيت من التطبيق ده مرة واحدة", true)
-                } else if (manual) {
-                    ui.setCheckStatus(if (info == null) "مفيش اتصال أو مقدرتش أتأكد" else "أنت على آخر نسخة (${localVersion()})")
+                if (info == null) { if (manual) ui.setCheckStatus("مفيش اتصال أو مقدرتش أتأكد"); return@runOnUiThread }
+                prefs.edit().putLong("last_check", now).apply()
+                if (!newer) { if (manual) ui.setCheckStatus("أنت على آخر نسخة (${localVersion()})"); return@runOnUiThread }
+                pendingUpdate = info; downloadedApk = null
+                ui.setCheckStatus("")
+                if (signerMismatch) {
+                    ui.showUpdate(info.version, info.notes, "التحديث ده موقّع بمفتاح مختلف، مش هينفع يتثبت فوق النسخة الحالية", false)
+                    return@runOnUiThread
                 }
+                ui.showUpdate(info.version, info.notes, "", true)
+                downloadInBackground(info)
+            }
+        }
+    }
+
+    private fun installedVersionCode(): Long {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+    }
+
+    /** Downloads in the background and keeps the card honest: a percentage, then ready, or a clear failure. */
+    private fun downloadInBackground(info: UpdateInfo, installAfter: Boolean = false) {
+        val ready = downloadedApk
+        if (ready != null) { if (installAfter) launchInstaller(ready); return }
+        ui.setUpdateStatus("بينزّل… 0%", false)
+        netExecutor.execute {
+            var lastShown = -10
+            val f = Updater.download(this, info) { p ->
+                if (p - lastShown >= 5 || p == 100) {
+                    lastShown = p
+                    runOnUiThread { if (!isFinishing) ui.setUpdateStatus("بينزّل… $p%", false) }
+                }
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (f == null) { ui.setUpdateStatus("مقدرتش أنزّل التحديث. جرّب تاني بعد شوية", false); return@runOnUiThread }
+                downloadedApk = f
+                val ok = Updater.canInstall(this)
+                ui.setUpdateStatus(if (ok) "جاهز. اضغط تثبيت" else "التثبيت من التطبيق مقفول — اضغط تثبيت وأنا أفتحلك الإعداد", ok)
+                if (installAfter && ok) launchInstaller(f)
             }
         }
     }
 
     private fun startUpdateInstall() {
         val info = pendingUpdate ?: return
-        downloadedApk?.let { launchInstaller(it); return }
-        ui.setUpdateStatus("بينزّل… 0%", false)
-        netExecutor.execute {
-            var lastShown = -10
-            val f = Updater.download(this, info) { p -> if (p >= lastShown + 5) { lastShown = p; runOnUiThread { ui.setUpdateStatus("بينزّل… $p%", false) } } }
-            runOnUiThread {
-                if (f == null) ui.setUpdateStatus("التنزيل فشل أو الملف مش مطابق. جرّب تاني بعدين.", true)
-                else { downloadedApk = f; launchInstaller(f) }
-            }
+        if (!Updater.canInstall(this)) {
+            // Android blocks installs from this app: one tap to the right screen.
+            ui.setUpdateStatus("افتح الإعداد واسمح بالتثبيت من التطبيق، وبعدها اضغط تثبيت", false)
+            try { startActivity(Updater.unknownSourcesIntent(this)) } catch (_: Throwable) {}
+            return
         }
+        val ready = downloadedApk
+        if (ready != null) { launchInstaller(ready); return }
+        downloadInBackground(info, installAfter = true)
     }
 
     private fun launchInstaller(f: java.io.File) {

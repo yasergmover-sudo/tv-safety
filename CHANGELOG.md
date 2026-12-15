@@ -1,5 +1,12 @@
 # سجل التغييرات
 
+## 0.4.11 (versionCode 16)
+- Spoken distance warnings: 15 recorded Arabic lines in three stages (slightly close, still coming, screen off), plus a countdown before the screen turns off and a praise line when the child backs away.
+- Never the same line twice in a row: each warning is drawn from its stage's pool, skipping the one just used.
+- A switch in settings turns the warnings on or off. On by default.
+- The video is ducked to 18% while a line plays, and the warning stops the moment the child backs off.
+- Nothing about the child is recorded or counted.
+
 ## 0.4.10 (versionCode 15)
 
 - إصلاح اختيار ملف التحديث: التطبيق يختار الآن ملف APK المطابق لأولوية المعماريات التي يعلنها أندرويد، بدلًا من تنزيل أول ملف في قائمة GitHub.

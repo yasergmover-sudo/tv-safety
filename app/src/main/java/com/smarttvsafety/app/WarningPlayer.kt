@@ -9,12 +9,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
+/** Which set of recorded lines is used. Both sets stay bundled, so switching needs no rebuild. */
+enum class VoiceStyle { FUNNY, SERIOUS }
+
 /**
  * Plays the bundled warning clips and ducks the video while one is playing.
  *
- * The video is quietened through [onDuck] rather than by touching the system volume, so nothing
- * else on the tablet changes. Playback is independent of the video: it works while the video is
- * paused and while the screen-off view is showing.
+ * Each stage owns a pool of clips per style. Adding a recording means adding it to the pool and
+ * its length to [lengthsMs]; nothing else changes. A style with no clips is simply not offered.
  */
 class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> Unit) {
     private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -25,32 +27,56 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         .build()
     private val pool = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
 
-    private val soundIds = HashMap<VoiceWarnings.Clip, Int>()
-    /** Clip lengths in ms; keep in step with the files in res/raw. */
-    private val lengthsMs = mapOf(
-        VoiceWarnings.Clip.CALM to 2850L,
-        VoiceWarnings.Clip.STRONG to 2800L,
-        VoiceWarnings.Clip.OFF to 5150L,
+    var style: VoiceStyle = VoiceStyle.FUNNY
+
+    /** The playful set he recorded. */
+    private val funny = mapOf(
+        VoiceWarnings.Clip.CALM to intArrayOf(R.raw.w_f1_a, R.raw.w_f1_b, R.raw.w_f1_c, R.raw.w_f1_d, R.raw.w_f1_e),
+        VoiceWarnings.Clip.STRONG to intArrayOf(R.raw.w_f2_a, R.raw.w_f2_b, R.raw.w_f2_c, R.raw.w_f2_d, R.raw.w_f2_e),
+        VoiceWarnings.Clip.OFF to intArrayOf(R.raw.w_f3_a, R.raw.w_f3_b, R.raw.w_f3_c, R.raw.w_f3_d, R.raw.w_f3_e),
+        VoiceWarnings.Clip.COUNTDOWN to intArrayOf(R.raw.w_cd),
+        VoiceWarnings.Clip.PRAISE to intArrayOf(R.raw.w_pr),
     )
+
+    /**
+     * The serious set. Empty until those recordings arrive; while it is empty the style picker
+     * stays hidden, so no option can ever play silence.
+     */
+    private val serious: Map<VoiceWarnings.Clip, IntArray> = emptyMap()
+
+    private fun pools(s: VoiceStyle) = if (s == VoiceStyle.SERIOUS) serious else funny
+
+    /** Clip lengths in ms, same order as the pools. Keep in step with the files. */
+    private val lengthsMs: Map<VoiceWarnings.Clip, LongArray> = mapOf(
+        VoiceWarnings.Clip.CALM to longArrayOf(4000L, 3579L, 3163L, 3181L, 3552L),
+        VoiceWarnings.Clip.STRONG to longArrayOf(1525L, 2848L, 3056L, 2141L, 1717L),
+        VoiceWarnings.Clip.OFF to longArrayOf(2145L, 2553L, 1732L, 2394L, 2894L),
+        VoiceWarnings.Clip.COUNTDOWN to longArrayOf(5000L),
+        VoiceWarnings.Clip.PRAISE to longArrayOf(1754L),
+    )
+
+    private val soundIds: Map<VoiceWarnings.Clip, IntArray> =
+        funny.mapValues { (_, ids) -> IntArray(ids.size) { pool.load(ctx, ids[it], 1) } }
+
     private var stream = 0
     private var ducked = false
     private var focusRequest: AudioFocusRequest? = null
     private val restore = Runnable { endPlayback() }
 
-    init {
-        soundIds[VoiceWarnings.Clip.CALM] = pool.load(ctx, R.raw.warn_calm, 1)
-        soundIds[VoiceWarnings.Clip.STRONG] = pool.load(ctx, R.raw.warn_strong, 1)
-        soundIds[VoiceWarnings.Clip.OFF] = pool.load(ctx, R.raw.warn_off, 1)
-    }
+    fun hasStyle(s: VoiceStyle) = pools(s).isNotEmpty()
 
-    fun play(clip: VoiceWarnings.Clip) {
-        val id = soundIds[clip] ?: return
+    fun counts(): Map<VoiceWarnings.Clip, Int> = pools(style).mapValues { it.value.size }
+
+    fun play(clip: VoiceWarnings.Clip, slot: Int) {
+        val ids = soundIds[clip] ?: return
+        if (slot !in ids.indices) return
+        val len = lengthsMs[clip]?.getOrNull(slot) ?: 3000L
         takeFocus()
         handler.removeCallbacks(restore)
         if (stream != 0) pool.stop(stream)
         duck(true)
-        stream = pool.play(id, 1f, 1f, 1, 0, 1f)
-        handler.postDelayed(restore, (lengthsMs[clip] ?: 3000L) + 300L)
+        stream = pool.play(ids[slot], 1f, 1f, 1, 0, 1f)
+        handler.postDelayed(restore, len + 300L)
     }
 
     /** Stops the warning at once (the child backed off) and gives the video its volume back. */

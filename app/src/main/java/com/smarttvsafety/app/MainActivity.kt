@@ -94,8 +94,21 @@ class MainActivity : AppCompatActivity() {
             if (!on) { warnings.reset(); player?.stop() }
             pokeControls(30000)
         }
-        player = WarningPlayer(this) { ducked ->
+        val warningPlayer = WarningPlayer(this) { ducked ->
             try { videoPlayer?.setVolume(if (ducked) 0.18f else 1f, if (ducked) 0.18f else 1f) } catch (_: Throwable) {}
+        }
+        player = warningPlayer
+        // The style picker only appears when a second set of recordings exists.
+        ui.setStyleAvailable(warningPlayer.hasStyle(VoiceStyle.SERIOUS))
+        val wanted = if (prefs.getString("voice_style", "funny") == "serious") VoiceStyle.SERIOUS else VoiceStyle.FUNNY
+        val chosen = if (warningPlayer.hasStyle(wanted)) wanted else VoiceStyle.FUNNY
+        warningPlayer.style = chosen
+        ui.setStyle(chosen)
+        ui.onStyleChosen { s ->
+            warningPlayer.style = s
+            prefs.edit().putString("voice_style", if (s == VoiceStyle.SERIOUS) "serious" else "funny").apply()
+            warnings.reset()
+            warningPlayer.stop()
         }
         ui.onDemo { playUri(demoUri()) }
         ui.onPick {
@@ -455,10 +468,10 @@ class MainActivity : AppCompatActivity() {
         else if (!st.off && lastOff) video.start()
         lastOff = st.off
         val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
-        val clip = warnings.onUpdate(closeness, st.off, android.os.SystemClock.uptimeMillis())
-        if (clip != VoiceWarnings.Clip.NONE) player?.play(clip)
+        val decision = warnings.onUpdate(closeness, st.off, android.os.SystemClock.uptimeMillis(), player?.counts() ?: emptyMap())
+        if (decision.clip != VoiceWarnings.Clip.NONE) player?.play(decision.clip, decision.slot)
         // Backed off (or the warning was switched off): stop the clip instead of talking to an empty room.
-        else if (closeness < 0.30f || !warnings.enabled) player?.stop()
+        else if (closeness < warnings.clearBelow || !warnings.enabled) player?.stop()
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight), animate = !(interruptsArtwork && wasCovering))
         ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)

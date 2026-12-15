@@ -228,6 +228,13 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     /** Spoken distance warnings: one switch, on by default, saved by MainActivity. */
     private val btnVoice = pill("التحذير الصوتي: شغال")
     private var voiceOn = true
+
+    /** Style of the spoken lines. Hidden while only one style has recordings. */
+    private val btnFunny = pill("صوت فكاهي")
+    private val btnSerious = pill("صوت جاد")
+    // Hidden until a second style has clips, so the panel never shows a choice that does nothing.
+    private val styleRow = row(btnFunny, btnSerious).apply { visibility = View.GONE }
+    private var styleChosen = VoiceStyle.FUNNY
     private val btnCheck = pill("دوّر على تحديث")
     private val checkStatus = tv("", 17f, MUTED)
     private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
@@ -244,9 +251,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         if (short) {
             // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
             addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+            addView(styleRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
             addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         } else {
             addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(styleRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
             addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         }
     }
@@ -402,6 +411,22 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         btnVoice.text = if (on) "التحذير الصوتي: شغال" else "التحذير الصوتي: مقفول"
         btnVoice.alpha = if (on) 1f else 0.55f
         btnVoice.contentDescription = if (on) "التحذير الصوتي شغال، اضغط لتقفله" else "التحذير الصوتي مقفول، اضغط لتشغيله"
+    }
+
+    /** Shown only when a second style actually has clips, so no choice can play silence. */
+    fun setStyleAvailable(available: Boolean) {
+        styleRow.visibility = if (available) View.VISIBLE else View.GONE
+    }
+
+    fun setStyle(s: VoiceStyle) {
+        styleChosen = s
+        btnFunny.alpha = if (s == VoiceStyle.FUNNY) 1f else 0.5f
+        btnSerious.alpha = if (s == VoiceStyle.SERIOUS) 1f else 0.5f
+    }
+
+    fun onStyleChosen(cb: (VoiceStyle) -> Unit) {
+        btnFunny.setOnClickListener { if (styleChosen != VoiceStyle.FUNNY) { setStyle(VoiceStyle.FUNNY); cb(VoiceStyle.FUNNY) } }
+        btnSerious.setOnClickListener { if (styleChosen != VoiceStyle.SERIOUS) { setStyle(VoiceStyle.SERIOUS); cb(VoiceStyle.SERIOUS) } }
     }
 
     fun onVoiceToggle(cb: (Boolean) -> Unit) {

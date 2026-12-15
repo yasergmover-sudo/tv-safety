@@ -1,73 +1,90 @@
 package com.smarttvsafety.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import kotlin.random.Random
 
 class VoiceWarningsTest {
-    private fun w(calm: Float = 0.34f, strong: Float = 0.44f, clear: Float = 0.30f, gap: Long = 7000L) =
-        VoiceWarnings(enabled = true, calmAt = calm, strongAt = strong, clearBelow = clear, minGapMs = gap)
+    private val one = mapOf(
+        VoiceWarnings.Clip.CALM to 5, VoiceWarnings.Clip.STRONG to 5,
+        VoiceWarnings.Clip.COUNTDOWN to 1, VoiceWarnings.Clip.OFF to 5, VoiceWarnings.Clip.PRAISE to 1,
+    )
+
+    private fun w(gap: Long = 7000L, seed: Int = 1) = VoiceWarnings(enabled = true, minGapMs = gap, random = Random(seed))
 
     @Test fun silentWhenSwitchedOff() {
         val v = w(); v.enabled = false
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.49f, false, 0L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.5f, true, 1000L))
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.49f, false, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.5f, true, 1000L, one).clip)
     }
 
     @Test fun silentWhileFarAway() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.2f, false, 0L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.33f, false, 500L))
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.2f, false, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.33f, false, 500L, one).clip)
     }
 
-    @Test fun calmWarningAtTheFirstThreshold() {
+    @Test fun calmLineAtTheFirstThreshold() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.34f, false, 0L))
+        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.34f, false, 0L, one).clip)
     }
 
     @Test fun doesNotRepeatFasterThanTheGap() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 0L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.36f, false, 3000L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.36f, false, 6999L))
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 7000L))
+        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.36f, false, 3000L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.36f, false, 6999L, one).clip)
+        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 7000L, one).clip)
+    }
+
+    @Test fun neverTheSameLineTwiceInARow() {
+        val v = w(gap = 1L)
+        val first = v.onUpdate(0.36f, false, 0L, one)
+        val second = v.onUpdate(0.36f, false, 10L, one)
+        assertEquals(VoiceWarnings.Clip.CALM, second.clip)
+        assertNotEquals(first.slot, second.slot)
     }
 
     @Test fun escalationIsImmediate() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 0L))
-        // Still inside the gap, but the child moved closer: the stronger warning must not wait.
-        assertEquals(VoiceWarnings.Clip.STRONG, v.onUpdate(0.45f, false, 1200L))
-        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.50f, true, 1500L))
+        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.STRONG, v.onUpdate(0.45f, false, 1200L, one).clip)
+        assertEquals(VoiceWarnings.Clip.COUNTDOWN, v.onUpdate(0.47f, false, 1500L, one).clip)
+        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.50f, true, 1800L, one).clip)
     }
 
-    @Test fun backingOffRearmsTheNextApproach() {
+    @Test fun countdownPlaysOncePerApproach() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.40f, false, 0L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.10f, false, 1000L))   // walked away
-        // Comes back at once: warns immediately, no waiting out the old gap.
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.40f, false, 1100L))
+        assertEquals(VoiceWarnings.Clip.COUNTDOWN, v.onUpdate(0.47f, false, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.48f, false, 500L, one).clip)
+        // Backs right off: a praise line, and the countdown is available again.
+        assertEquals(VoiceWarnings.Clip.PRAISE, v.onUpdate(0.1f, false, 1000L, one).clip)
+        assertEquals(VoiceWarnings.Clip.COUNTDOWN, v.onUpdate(0.47f, false, 1100L, one).clip)
     }
 
-    @Test fun partialRetreatDoesNotNag() {
+    @Test fun backingOffPraisesOnce() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.40f, false, 0L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.32f, false, 1000L))   // drifted back a little
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.33f, false, 2000L))
+        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.40f, false, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.PRAISE, v.onUpdate(0.10f, false, 2000L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.10f, false, 2100L, one).clip)
     }
 
-    @Test fun screenOffWarningPlaysOncePerEpisode() {
+    @Test fun noPraiseWhenThereWasNothingToPraise() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.5f, true, 0L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.5f, true, 20000L))
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.5f, true, 40000L))
-        // Screen came back and the child backs off, then it happens again: a fresh episode warns again.
-        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.1f, false, 41000L))
-        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.5f, true, 42000L))
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.10f, false, 0L, one).clip)
     }
 
-    @Test fun offAfterCalmIsImmediate() {
+    @Test fun screenOffLinePlaysOncePerEpisode() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.35f, false, 0L))
-        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.5f, true, 200L))
+        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.5f, true, 0L, one).clip)
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.5f, true, 20000L, one).clip)
+        assertEquals(VoiceWarnings.Clip.PRAISE, v.onUpdate(0.1f, false, 41000L, one).clip)
+        assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.5f, true, 42000L, one).clip)
+    }
+
+    @Test fun emptyPoolPlaysNothing() {
+        val v = w()
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.36f, false, 0L, emptyMap()).clip)
     }
 }

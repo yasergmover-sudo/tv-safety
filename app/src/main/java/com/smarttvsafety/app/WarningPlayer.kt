@@ -29,34 +29,44 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     var style: VoiceStyle = VoiceStyle.FUNNY
 
+    /** One stage of one style: the clips, and each clip's length in ms (keep in step with the files). */
+    private class Pool(val ids: IntArray, val lenMs: LongArray)
+
     /** The playful set he recorded. */
-    private val funny = mapOf(
-        VoiceWarnings.Clip.CALM to intArrayOf(R.raw.w_f1_a, R.raw.w_f1_b, R.raw.w_f1_c, R.raw.w_f1_d, R.raw.w_f1_e),
-        VoiceWarnings.Clip.STRONG to intArrayOf(R.raw.w_f2_a, R.raw.w_f2_b, R.raw.w_f2_c, R.raw.w_f2_d, R.raw.w_f2_e),
-        VoiceWarnings.Clip.OFF to intArrayOf(R.raw.w_f3_a, R.raw.w_f3_b, R.raw.w_f3_c, R.raw.w_f3_d, R.raw.w_f3_e),
-        VoiceWarnings.Clip.COUNTDOWN to intArrayOf(R.raw.w_cd),
-        VoiceWarnings.Clip.PRAISE to intArrayOf(R.raw.w_pr),
+    private val funny: Map<VoiceWarnings.Clip, Pool> = mapOf(
+        VoiceWarnings.Clip.CALM to Pool(
+            intArrayOf(R.raw.w_f1_a, R.raw.w_f1_b, R.raw.w_f1_c, R.raw.w_f1_d, R.raw.w_f1_e),
+            longArrayOf(4000L, 3579L, 3163L, 3181L, 3552L)),
+        VoiceWarnings.Clip.STRONG to Pool(
+            intArrayOf(R.raw.w_f2_a, R.raw.w_f2_b, R.raw.w_f2_c, R.raw.w_f2_d, R.raw.w_f2_e),
+            longArrayOf(1525L, 2848L, 3056L, 2141L, 1717L)),
+        VoiceWarnings.Clip.OFF to Pool(
+            intArrayOf(R.raw.w_f3_a, R.raw.w_f3_b, R.raw.w_f3_c, R.raw.w_f3_d, R.raw.w_f3_e),
+            longArrayOf(2145L, 2553L, 1732L, 2394L, 2894L)),
+        VoiceWarnings.Clip.COUNTDOWN to Pool(intArrayOf(R.raw.w_cd), longArrayOf(5000L)),
+        VoiceWarnings.Clip.PRAISE to Pool(intArrayOf(R.raw.w_pr), longArrayOf(1754L)),
     )
 
-    /**
-     * The serious set. Empty until those recordings arrive; while it is empty the style picker
-     * stays hidden, so no option can ever play silence.
-     */
-    private val serious: Map<VoiceWarnings.Clip, IntArray> = emptyMap()
+    /** The serious set. The countdown and the praise line are shared: they work in either voice. */
+    private val serious: Map<VoiceWarnings.Clip, Pool> = mapOf(
+        VoiceWarnings.Clip.CALM to Pool(
+            intArrayOf(R.raw.w_s1_a, R.raw.w_s1_b, R.raw.w_s1_c, R.raw.w_s1_d, R.raw.w_s1_e),
+            longArrayOf(2253L, 1383L, 1380L, 1934L, 1990L)),
+        VoiceWarnings.Clip.STRONG to Pool(
+            intArrayOf(R.raw.w_s2_a, R.raw.w_s2_b, R.raw.w_s2_c, R.raw.w_s2_d, R.raw.w_s2_e),
+            longArrayOf(1130L, 1351L, 2680L, 2362L, 2826L)),
+        VoiceWarnings.Clip.OFF to Pool(
+            intArrayOf(R.raw.w_s3_a, R.raw.w_s3_b, R.raw.w_s3_c, R.raw.w_s3_d, R.raw.w_s3_e),
+            longArrayOf(2099L, 2039L, 2525L, 1932L, 2158L)),
+        VoiceWarnings.Clip.COUNTDOWN to Pool(intArrayOf(R.raw.w_cd), longArrayOf(5000L)),
+        VoiceWarnings.Clip.PRAISE to Pool(intArrayOf(R.raw.w_pr), longArrayOf(1754L)),
+    )
 
     private fun pools(s: VoiceStyle) = if (s == VoiceStyle.SERIOUS) serious else funny
 
-    /** Clip lengths in ms, same order as the pools. Keep in step with the files. */
-    private val lengthsMs: Map<VoiceWarnings.Clip, LongArray> = mapOf(
-        VoiceWarnings.Clip.CALM to longArrayOf(4000L, 3579L, 3163L, 3181L, 3552L),
-        VoiceWarnings.Clip.STRONG to longArrayOf(1525L, 2848L, 3056L, 2141L, 1717L),
-        VoiceWarnings.Clip.OFF to longArrayOf(2145L, 2553L, 1732L, 2394L, 2894L),
-        VoiceWarnings.Clip.COUNTDOWN to longArrayOf(5000L),
-        VoiceWarnings.Clip.PRAISE to longArrayOf(1754L),
-    )
-
-    private val soundIds: Map<VoiceWarnings.Clip, IntArray> =
-        funny.mapValues { (_, ids) -> IntArray(ids.size) { pool.load(ctx, ids[it], 1) } }
+    /** Resource id -> SoundPool sound id, loaded lazily on first use. */
+    private val loaded = HashMap<Int, Int>()
+    private fun soundOf(resId: Int): Int = loaded.getOrPut(resId) { pool.load(ctx, resId, 1) }
 
     private var stream = 0
     private var ducked = false
@@ -65,17 +75,17 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     fun hasStyle(s: VoiceStyle) = pools(s).isNotEmpty()
 
-    fun counts(): Map<VoiceWarnings.Clip, Int> = pools(style).mapValues { it.value.size }
+    fun counts(): Map<VoiceWarnings.Clip, Int> = pools(style).mapValues { it.value.ids.size }
 
     fun play(clip: VoiceWarnings.Clip, slot: Int) {
-        val ids = soundIds[clip] ?: return
-        if (slot !in ids.indices) return
-        val len = lengthsMs[clip]?.getOrNull(slot) ?: 3000L
+        val p = pools(style)[clip] ?: return
+        if (slot !in p.ids.indices) return
+        val len = p.lenMs.getOrNull(slot) ?: 3000L
         takeFocus()
         handler.removeCallbacks(restore)
         if (stream != 0) pool.stop(stream)
         duck(true)
-        stream = pool.play(ids[slot], 1f, 1f, 1, 0, 1f)
+        stream = pool.play(soundOf(p.ids[slot]), 1f, 1f, 1, 0, 1f)
         handler.postDelayed(restore, len + 300L)
     }
 

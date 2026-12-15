@@ -38,4 +38,19 @@ class ScreenshotTest {
     }
     @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
     @Test fun menu() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0f, false, 58, true, "طفل (87%)", 0.4f), menu = true))
+
+    @Test fun settingsWithVoiceStyle() {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
+            )
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL); s.render(UiState(0f, false, null, false, null, 0f), animate = false)
+        s.setStyleAvailable(true); s.setStyle(VoiceStyle.SERIOUS)
+        s.onSettingsToggle()
+        paparazzi.snapshot(s.root)
+    }
 }

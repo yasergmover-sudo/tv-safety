@@ -250,8 +250,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 8 else 16) })
         if (short) {
             // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
-            addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
-            addView(styleRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+            // On a phone the voice switch and the style choice share a line: the panel must fit without scrolling.
+            addView(row(btnVoice, styleRow, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
             addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         } else {
             addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })

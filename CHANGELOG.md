@@ -1,5 +1,9 @@
 # سجل التغييرات
 
+## 0.4.13 (versionCode 18)
+- The app now wears the shield from the brand artwork: adaptive launcher icon (background, foreground and a monochrome layer for themed icons), matching legacy icons for launchers that ignore adaptive icons, and the shield as the system splash icon.
+- The loading artwork is unchanged: the wordmark, the shine and the star are as approved.
+
 ## 0.4.12 (versionCode 17)
 - Says out loud when the camera is covered or its permission is gone, with its own switch, and shows the same on screen. The app no longer looks like it is protecting a screen it cannot see.
 - Updates are found by themselves: a daily check, compared by versionCode, the download happens in the background with a percentage, and one tap opens Android's own install prompt.

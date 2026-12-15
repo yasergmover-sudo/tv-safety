@@ -36,6 +36,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ui: ScreenUi
     private val controller = ProximityController()
     private val lightWatch = LightWatch()
+    // Camera-blind guard: says out loud when the lens is covered or the permission is gone.
+    private val blindWatch = BlindWatch()
+    @Volatile private var blind = BlindState.CLEAR
+    @Volatile private var hasCamPerm = false
+    private var blindWarn = true
     private val executor = Executors.newSingleThreadExecutor()
     private val detector by lazy {
         FaceDetection.getClient(
@@ -94,6 +99,15 @@ class MainActivity : AppCompatActivity() {
             if (!on) { warnings.reset(); player?.stop() }
             pokeControls(30000)
         }
+        blindWarn = prefs.getBoolean("blind_warn", true)
+        ui.setBlindEnabled(blindWarn)
+        ui.onBlindToggle { on ->
+            blindWarn = on
+            prefs.edit().putBoolean("blind_warn", on).apply()
+            if (!on) { blindWatch.reset(); player?.stop() }
+            pokeControls(30000)
+        }
+        hasCamPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val warningPlayer = WarningPlayer(this) { ducked ->
             try { videoPlayer?.setVolume(if (ducked) 0.18f else 1f, if (ducked) 0.18f else 1f) } catch (_: Throwable) {}
         }
@@ -410,6 +424,12 @@ class MainActivity : AppCompatActivity() {
                 val frac = ModeSelector.pick(m, obs)
                 val st = controller.update(frac, now)
                 val light = lightWatch.update(luma, faces.isNotEmpty(), now)
+                val blindInfo = blindWatch.update(luma, faces.isNotEmpty(), hasCamPerm, now)
+                blind = blindInfo.state
+                if (blindInfo.speak && blindWarn) {
+                    val noPerm = blindInfo.state == BlindState.NO_PERMISSION
+                    runOnUiThread { player?.playBlind(noPerm) }
+                }
                 val shown = obs.firstOrNull()?.fraction
                 runOnUiThread { render(st, shown, label, light.warn) }
             }
@@ -474,7 +494,24 @@ class MainActivity : AppCompatActivity() {
         else if (closeness < warnings.clearBelow || !warnings.enabled) player?.stop()
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight), animate = !(interruptsArtwork && wasCovering))
-        ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)
+        ui.showNotice(when {
+            blind == BlindState.COVERED -> "الكاميرا متغطية. الحماية متوقفة."
+            blind == BlindState.NO_PERMISSION -> "إذن الكاميرا متوقف. التطبيق مش شايف."
+            mode == Mode.CHILD_ONLY && classifierError != null -> "موديل العمر مش شغال، بيتعامل مع الكل"
+            mode == Mode.CHILD_ONLY && slowGuard.tripped -> "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل"
+            else -> null
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The permission can be taken away while the app is in the background.
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted != hasCamPerm) {
+            hasCamPerm = granted
+            blindWatch.reset()
+            if (granted) blind = BlindState.CLEAR
+        }
     }
 
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); player?.release(); super.onDestroy(); executor.shutdown(); netExecutor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }

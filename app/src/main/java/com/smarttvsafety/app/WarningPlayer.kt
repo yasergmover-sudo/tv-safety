@@ -68,6 +68,10 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     private val loaded = HashMap<Int, Int>()
     private fun soundOf(resId: Int): Int = loaded.getOrPut(resId) { pool.load(ctx, resId, 1) }
 
+    /** The camera-blind warnings: a chime then the line, already mixed into one clip per case. */
+    private val blindCover = R.raw.w_blind_cover
+    private val blindPerm = R.raw.w_blind_perm
+
     private var stream = 0
     private var ducked = false
     private var focusRequest: AudioFocusRequest? = null
@@ -86,6 +90,21 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         if (stream != 0) pool.stop(stream)
         duck(true)
         stream = pool.play(soundOf(p.ids[slot]), 1f, 1f, 1, 0, 1f)
+        handler.postDelayed(restore, len + 300L)
+    }
+
+    /**
+     * The app cannot see: the lens is covered, or the camera permission is gone. Chime first, then
+     * the line, because the chime alone gets attention before the words start.
+     */
+    fun playBlind(noPermission: Boolean) {
+        val res = if (noPermission) blindPerm else blindCover
+        val len = if (noPermission) 4300L else 4600L
+        takeFocus()
+        handler.removeCallbacks(restore)
+        if (stream != 0) pool.stop(stream)
+        duck(true)
+        stream = pool.play(soundOf(res), 1f, 1f, 1, 0, 1f)
         handler.postDelayed(restore, len + 300L)
     }
 

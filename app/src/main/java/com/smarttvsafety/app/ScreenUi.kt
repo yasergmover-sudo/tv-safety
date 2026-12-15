@@ -229,6 +229,10 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val btnVoice = pill("التحذير الصوتي: شغال")
     private var voiceOn = true
 
+    /** Says out loud when the camera is covered or its permission is gone. Separate from the warnings. */
+    private val btnBlind = pill("تنبيه الكاميرا: شغال")
+    private var blindOn = true
+
     /** Style of the spoken lines. Hidden while only one style has recordings. */
     private val btnFunny = pill("صوت فكاهي")
     private val btnSerious = pill("صوت جاد")
@@ -252,11 +256,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
             // On a phone the voice switch and the style choice share a line: the panel must fit without scrolling.
             addView(row(btnVoice, styleRow, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
-            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+            addView(row(btnBlind, btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         } else {
             addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
             addView(styleRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(row(btnBlind, btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         }
     }
 
@@ -427,6 +431,16 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onStyleChosen(cb: (VoiceStyle) -> Unit) {
         btnFunny.setOnClickListener { if (styleChosen != VoiceStyle.FUNNY) { setStyle(VoiceStyle.FUNNY); cb(VoiceStyle.FUNNY) } }
         btnSerious.setOnClickListener { if (styleChosen != VoiceStyle.SERIOUS) { setStyle(VoiceStyle.SERIOUS); cb(VoiceStyle.SERIOUS) } }
+    }
+
+    fun setBlindEnabled(on: Boolean) {
+        blindOn = on
+        btnBlind.text = if (on) "تنبيه الكاميرا: شغال" else "تنبيه الكاميرا: مقفول"
+        btnBlind.alpha = if (on) 1f else 0.55f
+    }
+
+    fun onBlindToggle(cb: (Boolean) -> Unit) {
+        btnBlind.setOnClickListener { val on = !blindOn; setBlindEnabled(on); cb(on) }
     }
 
     fun onVoiceToggle(cb: (Boolean) -> Unit) {

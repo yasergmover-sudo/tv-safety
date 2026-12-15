@@ -1,115 +1,92 @@
 <p align="center">
-  <img src="docs/brand/banner.svg" alt="Smart TV" width="100%">
+  <img src="docs/brand/banner.png" alt="Smart TV — شاشة تلفزيون تحمي عين طفلك" width="100%">
 </p>
 
 # Smart TV · تي في سيفتي
 
-تطبيق أندرويد مجاني ومفتوح المصدر لتشغيل الفيديو بملء الشاشة، مع تقدير تقريبي لاقتراب الوجه من الشاشة باستخدام الكاميرا الأمامية. عند الاقتراب، يقلّل التطبيق إضاءة الفيديو على مراحل، ثم يوقفه ويعرض شاشة سوداء داخل التطبيق إذا استمر الاقتراب.
+A free, open-source Android app that turns a tablet into a TV that watches the distance. It plays a video
+full screen, and when someone sits too close the screen dims in steps and finally switches off. It also
+speaks: recorded Arabic lines that ask the child to move back, with a countdown before the screen goes dark.
 
-**[تحميل أحدث إصدار](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · أندرويد 8.0 أو أحدث · كاميرا أمامية · يُفضّل استخدام التابلت بالعرض.
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.13 ·
+Android 8.0+ · front camera · landscape tablet or phone
 
-> **تنبيه مهم:** التطبيق تجريبي وليس جهازًا طبيًا أو وسيلة تضمن سلامة الأطفال. المسافة والعمر تقديران تقريبيان وقد يخطئان. لازم يفضل فيه إشراف شخص بالغ.
+> **Experimental. Not tested on a physical device.** Nobody has run this on real hardware yet, so treat it as a
+> prototype to try, not a finished product. Distance and age are estimates, and it is not a safety guarantee.
 
-## صور من واجهة التطبيق
+<p align="center">
+  <img src="docs/brand/icon.png" alt="Smart TV icon" width="120">
+</p>
 
-الصور التالية لقطات واجهة مولّدة من اختبارات التصميم، وليست صورًا مأخوذة من كاميرا جهاز فعلي.
+## What it does
 
-### المسافة آمنة
+- **Distance dimming.** The front camera measures how wide the largest face is; the screen dims as it grows
+  and turns off when the child is very close. Nothing else is measured.
+- **Two modes.** Everyone, or children only, where an on-device age model decides who counts.
+- **Spoken warnings.** Fifteen recorded Arabic lines in three stages, in a playful or a serious voice, with a
+  countdown before the screen turns off and a praise line when the child backs away. One switch turns it off.
+- **Camera-covered alert.** If the lens is covered or the camera permission is gone, the app says so out loud
+  and shows it on screen, instead of looking like it is protecting a screen it cannot see.
+- **Low-light warning.** In a dark room where the camera cannot see, a small amber chip says the protection
+  may not be working.
+- **Updates that arrive by themselves.** The app checks once a day, compares version codes, checks the
+  release signer before downloading, downloads in the background, and then one tap opens Android's own
+  install prompt. No browser, no uninstalling.
+- **Sensitivity** from 0.60 to 1.60, typed or slid, saved.
+- **A bar that folds away** behind a small arrow, so nobody changes the mode by accident while watching.
 
-الفيديو يعمل بملء الشاشة، وشريط الحالة يعرض المسافة التقديرية ومستوى التعتيم.
+## Screenshots
 
-<p align="center"><img src="docs/screenshots/safe.png" alt="واجهة المسافة الآمنة" width="900"></p>
+Renders of the real UI code with a placeholder video and example numbers, not device captures.
 
-### عند الاقتراب
+| Safe | Dimming | Screen off |
+|---|---|---|
+| ![safe](docs/screenshots/safe.png) | ![dim](docs/screenshots/dim.png) | ![off](docs/screenshots/off.png) |
 
-يتغير لون المؤشر وتظهر رسالة تطلب الابتعاد، ويزيد تعتيم الفيديو تدريجيًا.
+| Settings | Update ready | Menu |
+|---|---|---|
+| ![settings](docs/screenshots/settings.png) | ![update](docs/screenshots/update.png) | ![menu](docs/screenshots/menu.png) |
 
-<p align="center"><img src="docs/screenshots/dim.png" alt="واجهة تعتيم الفيديو عند الاقتراب" width="900"></p>
+| Loading screen | Dark room warning | Phone |
+|---|---|---|
+| ![loading](docs/screenshots/loading.png) | ![low light](docs/screenshots/low-light.png) | ![phone](docs/screenshots/phone.png) |
 
-### عند الاقتراب الشديد
+## Install
 
-يغطي التطبيق الفيديو بشاشة سوداء ويوقف التشغيل مؤقتًا. لا يطفئ شاشة الجهاز ولا يغيّر إعدادات سطوعه.
+Download the APK for your device from the [latest release](https://github.com/yasergmover-sudo/tv-safety/releases/latest):
+`arm64`, `arm32`, `x86_64`, or `universal` if you are unsure. Android will ask once to allow installs from
+this app. Every build is signed with the same key, so new versions install over old ones — and the app's own
+updater checks the signer before it offers an update, so it can never hand you one that would need an uninstall.
 
-<p align="center"><img src="docs/screenshots/off.png" alt="واجهة إيقاف الفيديو مؤقتًا عند الاقتراب الشديد" width="900"></p>
+## Privacy
 
-### القائمة والإعدادات
+The camera is analysed on the device only. No picture is shown, saved or sent, and nothing about the child is
+recorded or counted. The app has no accounts and no server. `INTERNET` is used only to ask GitHub for the
+latest release and to download it; `CAMERA` and `REQUEST_INSTALL_PACKAGES` cover the rest. See
+[SPEC.md](SPEC.md) for the details and the limits.
 
-من السهم الموجود أعلى الشاشة تقدر تختار الوضع أو تفتح الإعدادات. تقدر تغيّر الحساسية، وتشغّل فيديو تجريبيًا، أو تختار فيديو من الجهاز.
+## Known limits
 
-<p align="center"><img src="docs/screenshots/menu.png" alt="قائمة التطبيق" width="900"></p>
-<p align="center"><img src="docs/screenshots/settings.png" alt="إعدادات التطبيق" width="900"></p>
+- Distance is estimated from face size, age from a model. Both are approximations.
+- Real-device behaviour — camera, dimming, audio, the installer — has not been verified by the author.
+- The spoken warnings, the countdown and the camera-covered detection are reasoned and unit tested, not heard.
+- Arabic (Egyptian) interface, right-to-left. Landscape.
 
-### تحذير الإضاءة الضعيفة
+## Build
 
-لو المكان مظلم والكاميرا مش قادرة تشوف وجهًا، يظهر تحذير إن الحماية قد لا تعمل. الهدف ألا يظهر التطبيق وكأنه يراقب المسافة بينما الكاميرا لا ترى بوضوح.
+Needs JDK 17, Android SDK platform 34 with build-tools 34.0.0, and Gradle 8.7.
 
-<p align="center"><img src="docs/screenshots/low-light.png" alt="تحذير الإضاءة الضعيفة" width="900"></p>
+1. `scripts/fetch_model.sh` — downloads the 57 MB age model and checks its SHA-256.
+2. `echo "sdk.dir=/path/to/android-sdk" > local.properties`
+3. `gradle :app:testDebugUnitTest :app:assembleRelease`
+4. Sign the unsigned APK with `zipalign` and `apksigner` using your own key.
 
-## مميزات التطبيق
+Icons are generated from one brand image: `python3 tools/make_icons.py docs/brand/icon.png`.
 
-- تشغيل فيديو من الجهاز أو تشغيل الفيديو التجريبي المرفق.
-- تحليل الوجه محليًا على الجهاز باستخدام الكاميرا الأمامية.
-- عرض تقدير المسافة بالسنتيمتر، مع تعتيم الفيديو تدريجيًا عند الاقتراب.
-- وضعان: **للأطفال فقط** أو **للجميع**. تقدير العمر يعمل محليًا في وضع الأطفال فقط.
-- تحذير عند ضعف الإضاءة أو عدم ظهور وجه.
-- ضبط الحساسية من شريط أو بكتابة الرقم مباشرة.
-- إخفاء عناصر التحكم أثناء المشاهدة، مع إظهارها تلقائيًا عند وجود تحذير.
-- فحص التحديثات من داخل التطبيق، مع تنزيل النسخة المناسبة لمعمارية جهازك والتحقق من سلامتها قبل فتح مُثبّت أندرويد.
+## Third party
 
-## اختيار ملف التثبيت
+Face detection: Google ML Kit (bundled model). Age model: dima806/fairface_age_image_detection (Apache-2.0)
+via onnx-community ONNX conversion, trained on FairFace (CC BY 4.0). Runtime: ONNX Runtime (MIT). See
+[app/src/main/assets/NOTICE.txt](app/src/main/assets/NOTICE.txt).
 
-كل ملفات APK بتثبت **نفس التطبيق**. الاختلاف فقط في نوع المعالج الذي يدعمه كل ملف:
-
-| اسم الملف | اختاره عندما |
-|---|---|
-| ARM32 | يكون جهازك أندرويد بمعالج ARM ‏32-bit. |
-| ARM64 | يكون جهازك أندرويد بمعالج ARM ‏64-bit. |
-| x86_64 | يكون جهازك أو المحاكي بمعالج Intel أو AMD ‏64-bit. |
-| Universal | لا تعرف نوع المعالج؛ دي النسخة الشاملة، وحجمها أكبر لأنها تضم الملفات الخاصة بالأنواع الثلاثة. |
-
-**مش عارف تختار؟ نزّل Universal.** ولازم يكون إصدار أندرويد 8.0 أو أحدث. إصدار أندرويد وحده لا يحدد نوع المعالج.
-
-## التثبيت والتحديث
-
-1. افتح صفحة [الإصدارات](https://github.com/yasergmover-sudo/tv-safety/releases/latest) من جهاز أندرويد.
-2. نزّل ملف APK المناسب. لو مش عارف، اختار Universal.
-3. افتح الملف من إشعارات التنزيل أو مدير الملفات.
-4. لو أندرويد طلب السماح بالتثبيت من هذا المصدر، افتح الإعداد المطلوب واسمح به للمتصفح أو مدير الملفات الذي استخدمته.
-5. اضغط **تثبيت**، ثم افتح التطبيق واسمح باستخدام الكاميرا.
-
-التحديث من داخل التطبيق ينزّل ملفًا مناسبًا للمعمارية التي يعلنها أندرويد على جهازك. قبل فتح شاشة التثبيت، يتحقق التطبيق من حجم الملف وبصمة SHA-256 واسم الحزمة ورقم الإصدار وشهادة التوقيع. أندرويد يظل هو الذي يعرض شاشة التأكيد النهائية.
-
-**لا تحذف النسخة الموجودة لمجرد أن التحديث فشل.** اختلاف شهادة التوقيع أو معرّف الحزمة يمنع التحديث فوق النسخة الحالية، وحذف التطبيق قد يؤدي إلى فقد الإعدادات والفيديو المختار.
-
-## الخصوصية والصلاحيات
-
-- صور الكاميرا تُحلّل في ذاكرة الجهاز فقط، ولا يعرض التطبيق معاينة الكاميرا ولا يحفظ الصور أو يرسلها.
-- صلاحية CAMERA مطلوبة لاكتشاف الوجه وقياس إضاءة المشهد.
-- صلاحية INTERNET تُستخدم لفحص الإصدار وتنزيل ملف التحديث عند طلب المستخدم.
-- صلاحية REQUEST_INSTALL_PACKAGES تسمح بفتح مُثبّت أندرويد بعد أن يطلب المستخدم التحديث.
-
-## متطلبات التشغيل
-
-- أندرويد 8.0 أو أحدث (API 26).
-- كاميرا أمامية.
-- مساحة تخزين كافية للفيديو وملف التطبيق.
-- التابلت بالعرض للحصول على أفضل ترتيب للواجهة.
-
-## البناء من المصدر
-
-يتطلب المشروع JDK 17 وAndroid SDK Platform 34 وBuild Tools 34.0.0 وGradle 8.7.
-
-الأوامر الأساسية: scripts/fetch_model.sh ثم gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleRelease.
-
-ملف البناء الناتج من CI غير موقّع. لا تستخدمه كتحديث منشور؛ ملفات الإصدار العامة تُوقّع في بيئة GitHub المحمية ويُتحقق من التوقيع والبصمات قبل النشر.
-
-## حدود الاختبارات
-
-اختبارات الوحدات ولقطات الواجهة والبناء الآلي لا تثبت وحدها أداء الكاميرا أو دقة تقدير المسافة والعمر على كل جهاز. يلزم اختبار فعلي على أجهزة مختلفة، وفي إضاءة وزوايا ومسافات متعددة، قبل اعتبار أي نتيجة ضمانًا عمليًا.
-
-## المكونات الخارجية والتراخيص
-
-اكتشاف الوجه باستخدام Google ML Kit. نموذج تقدير العمر مشتق من FairFace ويعمل محليًا باستخدام ONNX Runtime. تفاصيل الإسناد والتراخيص موجودة في ملف NOTICE داخل أصول التطبيق.
-
-المشروع مرخّص بترخيص MIT؛ راجع ملف LICENSE.
-
+Design notes: [DESIGN.md](DESIGN.md) · changes: [CHANGELOG.md](CHANGELOG.md) · licence: [LICENSE](LICENSE).

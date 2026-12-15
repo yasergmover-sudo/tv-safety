@@ -6,7 +6,7 @@ android {
         applicationId 'com.yasser.tvdim'
         minSdk 26
         targetSdk 34
-        versionCode 18
+        versionCode 19
         versionName '0.4.13'
         def requestedAbi = project.findProperty('targetAbi')
         if (requestedAbi != null && !(requestedAbi in ['armeabi-v7a', 'arm64-v8a', 'x86_64'])) {

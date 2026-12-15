@@ -176,7 +176,7 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$output"
             package="$("$tools/aapt2" dump badging "$output" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='18' versionName='0.4.13'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='19' versionName='0.4.13'"* ]]
 
             case "$label" in
               arm32) expected="armeabi-v7a" ;;
@@ -259,7 +259,7 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$apk"
             package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='18' versionName='0.4.13'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='19' versionName='0.4.13'"* ]]
           done
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
           {

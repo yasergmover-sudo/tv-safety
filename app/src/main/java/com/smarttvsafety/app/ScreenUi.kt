@@ -224,25 +224,29 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val btnDemo = pill("فيديو تجريبي")
     private val btnPick = pill("اختار فيديو من التابلت")
     private val btnHide = pill("إخفاء الأزرار")
+
+    /** Spoken distance warnings: one switch, on by default, saved by MainActivity. */
+    private val btnVoice = pill("التحذير الصوتي: شغال")
+    private var voiceOn = true
     private val btnCheck = pill("دوّر على تحديث")
     private val checkStatus = tv("", 17f, MUTED)
-    private fun pill(t: String) = tv(t, 19f, TEXT, true).apply {
+    private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
-        setPadding(dp(24), dp(if (short) 10 else 14), dp(24), dp(if (short) 10 else 14))
+        setPadding(dp(if (short) 18 else 24), dp(if (short) 8 else 14), dp(if (short) 18 else 24), dp(if (short) 8 else 14))
     }
     private val panel = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
-        setPadding(dp(24), dp(20), dp(24), dp(22)); visibility = View.GONE
+        setPadding(dp(if (short) 20 else 24), dp(if (short) 14 else 20), dp(if (short) 20 else 24), dp(if (short) 16 else 22)); visibility = View.GONE
         addView(tv("الحساسية", 22f, TEXT, true))
         addView(sensRow, LinearLayout.LayoutParams(-1, -2))
         addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 18f, MUTED))
-        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 10 else 16) })
+        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 8 else 16) })
         if (short) {
             // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
-            addView(row(btnHide, btnCheck), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            addView(checkStatus, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+            addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         } else {
-            addView(btnHide, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
             addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         }
     }
@@ -392,6 +396,17 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun dockHandleVisible() = chrome.dockCanToggle
     fun dimAlpha() = dimView.alpha
     fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
+
+    fun setVoiceEnabled(on: Boolean) {
+        voiceOn = on
+        btnVoice.text = if (on) "التحذير الصوتي: شغال" else "التحذير الصوتي: مقفول"
+        btnVoice.alpha = if (on) 1f else 0.55f
+        btnVoice.contentDescription = if (on) "التحذير الصوتي شغال، اضغط لتقفله" else "التحذير الصوتي مقفول، اضغط لتشغيله"
+    }
+
+    fun onVoiceToggle(cb: (Boolean) -> Unit) {
+        btnVoice.setOnClickListener { val on = !voiceOn; setVoiceEnabled(on); cb(on) }
+    }
     private var chromeTarget = true
     private fun applyHeader(animate: Boolean) {
         val show = chrome.controlsVisible

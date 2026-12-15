@@ -56,6 +56,10 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var mode = Mode.ALL
     private val hideRunnable = Runnable { ui.showControls(false) }
     private var lastOff = false
+    // Spoken distance warnings: pure decision logic plus the player that ducks the video.
+    private val warnings = VoiceWarnings()
+    private var player: WarningPlayer? = null
+    private var videoPlayer: android.media.MediaPlayer? = null
     private var currentVideoUri: Uri? = null
     private var artwork: StartupArtwork? = null
     @Volatile private var launchSafetyPending = false
@@ -82,6 +86,17 @@ class MainActivity : AppCompatActivity() {
             pokeControls()
         }
         ui.onHide { ui.showControls(false) }
+        warnings.enabled = prefs.getBoolean("voice_warn", true)
+        ui.setVoiceEnabled(warnings.enabled)
+        ui.onVoiceToggle { on ->
+            warnings.enabled = on
+            prefs.edit().putBoolean("voice_warn", on).apply()
+            if (!on) { warnings.reset(); player?.stop() }
+            pokeControls(30000)
+        }
+        player = WarningPlayer(this) { ducked ->
+            try { videoPlayer?.setVolume(if (ducked) 0.18f else 1f, if (ducked) 0.18f else 1f) } catch (_: Throwable) {}
+        }
         ui.onDemo { playUri(demoUri()) }
         ui.onPick {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -123,6 +138,9 @@ class MainActivity : AppCompatActivity() {
         pokeControls()
 
         video.setOnPreparedListener {
+            // VideoView hands us its own MediaPlayer here; that is what the warning ducking turns down.
+            videoPlayer = it
+            it.setVolume(1f, 1f)
             it.isLooping = true
             // A prepared callback arriving after an unsafe result must not start playback beneath it.
             if (lastOff) video.pause()
@@ -437,10 +455,14 @@ class MainActivity : AppCompatActivity() {
         else if (!st.off && lastOff) video.start()
         lastOff = st.off
         val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
+        val clip = warnings.onUpdate(closeness, st.off, android.os.SystemClock.uptimeMillis())
+        if (clip != VoiceWarnings.Clip.NONE) player?.play(clip)
+        // Backed off (or the warning was switched off): stop the clip instead of talking to an empty room.
+        else if (closeness < 0.30f || !warnings.enabled) player?.stop()
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight), animate = !(interruptsArtwork && wasCovering))
         ui.showNotice(if (mode == Mode.CHILD_ONLY && classifierError != null) "موديل العمر مش شغال، بيتعامل مع الكل" else if (mode == Mode.CHILD_ONLY && slowGuard.tripped) "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل" else null)
     }
 
-    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdown(); netExecutor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); player?.release(); super.onDestroy(); executor.shutdown(); netExecutor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
 }

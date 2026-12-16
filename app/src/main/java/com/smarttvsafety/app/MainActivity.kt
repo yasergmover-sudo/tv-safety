@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
     private var lastOff = false
     // Spoken distance warnings: pure decision logic plus the player that ducks the video.
     private val warnings = VoiceWarnings()
+    private var proximityAlertSettings = ProximityAlertSettings()
+    private var appSoundSettings = AppSoundSettings()
+    private val proximityCadence = AlertCadence()
     private var player: WarningPlayer? = null
     private var videoPlayer: android.media.MediaPlayer? = null
     private var currentVideoUri: Uri? = null
@@ -77,11 +80,37 @@ class MainActivity : AppCompatActivity() {
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
         controller.sensitivity = prefs.getFloat("sens", 1f)
+        proximityAlertSettings = ProximityAlertSettings(
+            enabled = prefs.getBoolean("proximity_alert_enabled", false),
+            mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both"))
+        )
+        val previousVoiceEnabled = prefs.getBoolean("voice_warn", true)
+        val previousBlindEnabled = prefs.getBoolean("blind_warn", true)
+        appSoundSettings = AppSoundSettings(AppAlertSound.values().filterTo(mutableSetOf()) { sound ->
+            val fallback = when (sound) {
+                AppAlertSound.PROXIMITY -> true
+                AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> previousBlindEnabled
+                else -> previousVoiceEnabled
+            }
+            prefs.getBoolean("sound_group_${sound.preferenceKey}", fallback)
+        })
         mode = if (prefs.getString("mode", "all") == "child") Mode.CHILD_ONLY else Mode.ALL
 
         video = VideoView(this)
         ui = ScreenUi(this, video)
         ui.setMode(mode)
+        ui.setProximityAlertSettings(proximityAlertSettings)
+        ui.setAppSoundSettings(appSoundSettings)
+        ui.onAppSoundToggled { sound, enabled ->
+            appSoundSettings = appSoundSettings.withEnabled(sound, enabled)
+            prefs.edit().putBoolean("sound_group_${sound.preferenceKey}", enabled).apply()
+            if (!enabled) when (sound) {
+                AppAlertSound.PROXIMITY -> { proximityCadence.reset(); player?.stopProximityAlert() }
+                AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> Unit
+                else -> warnings.reset()
+            }
+            pokeControls(30000)
+        }
         ui.onModeSelected { setMode(it); pokeControls() }
         ui.onMenuButton { ui.onMenuToggle(); pokeControls(30000) }
         ui.onMenuSettings { ui.onSettingsToggle(); ui.setSensitivityText(controller.sensitivity, force = true); pokeControls(30000) }
@@ -92,20 +121,20 @@ class MainActivity : AppCompatActivity() {
             pokeControls()
         }
         ui.onHide { ui.showControls(false) }
-        warnings.enabled = prefs.getBoolean("voice_warn", true)
+        warnings.enabled = true
         ui.setVoiceEnabled(warnings.enabled)
         ui.onVoiceToggle { on ->
             warnings.enabled = on
             prefs.edit().putBoolean("voice_warn", on).apply()
-            if (!on) { warnings.reset(); player?.stop() }
+            if (!on) { warnings.reset(); player?.stopDistanceWarning() }
             pokeControls(30000)
         }
-        blindWarn = prefs.getBoolean("blind_warn", true)
+        blindWarn = true
         ui.setBlindEnabled(blindWarn)
         ui.onBlindToggle { on ->
             blindWarn = on
             prefs.edit().putBoolean("blind_warn", on).apply()
-            if (!on) { blindWatch.reset(); player?.stop() }
+            if (!on) { blindWatch.reset(); player?.stopBlindWarning() }
             pokeControls(30000)
         }
         hasCamPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -113,6 +142,24 @@ class MainActivity : AppCompatActivity() {
             try { videoPlayer?.setVolume(if (ducked) 0.18f else 1f, if (ducked) 0.18f else 1f) } catch (_: Throwable) {}
         }
         player = warningPlayer
+        ui.onProximityAlertToggle { on ->
+            proximityAlertSettings = proximityAlertSettings.copy(enabled = on)
+            prefs.edit().putBoolean("proximity_alert_enabled", on).apply()
+            warnings.reset()
+            proximityCadence.reset()
+            if (on) warningPlayer.stopDistanceWarning() else warningPlayer.stopProximityAlert()
+            pokeControls(30000)
+        }
+        ui.onProximityAlertModeSelected { selected ->
+            proximityAlertSettings = proximityAlertSettings.copy(mode = selected)
+            prefs.edit().putString("proximity_alert_mode", selected.preferenceValue).apply()
+            if (!selected.playsVoice) { proximityCadence.reset(); warningPlayer.stopProximityAlert() }
+            pokeControls(30000)
+        }
+        ui.onProximityAlertTest {
+            if (!warningPlayer.playProximityAlert()) ui.showNotice("استنى الإنذار يخلص وجرب تاني")
+            pokeControls(30000)
+        }
         // The style picker only appears when a second set of recordings exists.
         ui.setStyleAvailable(warningPlayer.hasStyle(VoiceStyle.SERIOUS))
         val wanted = if (prefs.getString("voice_style", "funny") == "serious") VoiceStyle.SERIOUS else VoiceStyle.FUNNY
@@ -123,7 +170,7 @@ class MainActivity : AppCompatActivity() {
             warningPlayer.style = s
             prefs.edit().putString("voice_style", if (s == VoiceStyle.SERIOUS) "serious" else "funny").apply()
             warnings.reset()
-            warningPlayer.stop()
+            warningPlayer.stopDistanceWarning()
         }
         ui.onDemo { playUri(demoUri()) }
         ui.onPick {
@@ -467,9 +514,12 @@ class MainActivity : AppCompatActivity() {
                 val light = lightWatch.update(luma, faces.isNotEmpty(), now)
                 val blindInfo = blindWatch.update(luma, faces.isNotEmpty(), hasCamPerm, now)
                 blind = blindInfo.state
-                if (blindInfo.speak && blindWarn) {
+                if (blindInfo.speak) {
                     val noPerm = blindInfo.state == BlindState.NO_PERMISSION
-                    runOnUiThread { player?.playBlind(noPerm) }
+                    val sound = if (noPerm) AppAlertSound.BLIND_PERMISSION else AppAlertSound.BLIND_COVERED
+                    if (appSoundSettings.isEnabled(sound)) runOnUiThread {
+                        if (player?.isBusy != true) player?.playBlind(noPerm)
+                    }
                 }
                 val shown = obs.firstOrNull()?.fraction
                 runOnUiThread { render(st, shown, label, light.warn) }
@@ -529,12 +579,37 @@ class MainActivity : AppCompatActivity() {
         else if (!st.off && lastOff) video.start()
         lastOff = st.off
         val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
-        val decision = warnings.onUpdate(closeness, st.off, android.os.SystemClock.uptimeMillis(), player?.counts() ?: emptyMap())
-        if (decision.clip != VoiceWarnings.Clip.NONE) player?.play(decision.clip, decision.slot)
-        // Backed off (or the warning was switched off): stop the clip instead of talking to an empty room.
-        else if (closeness < warnings.clearBelow || !warnings.enabled) player?.stop()
+        val now = android.os.SystemClock.uptimeMillis()
+        val proximityVoiceEnabled = proximityAlertSettings.enabled && proximityAlertSettings.mode.playsVoice &&
+            appSoundSettings.isEnabled(AppAlertSound.PROXIMITY)
+        val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
+        val robotStartsNow = proximityCadence.shouldPlay(proximityActive, now, player?.isBusy == true)
+        if (robotStartsNow && player?.playProximityAlert() != true) proximityCadence.reset()
+        if (!proximityActive) player?.stopProximityAlert()
+
+        val counts = player?.counts() ?: emptyMap()
+        val eventEnabledCounts = counts.filter { (clip, _) ->
+            val group = when (clip) {
+                VoiceWarnings.Clip.CALM -> AppAlertSound.CALM
+                VoiceWarnings.Clip.STRONG -> AppAlertSound.STRONG
+                VoiceWarnings.Clip.COUNTDOWN -> AppAlertSound.COUNTDOWN
+                VoiceWarnings.Clip.OFF -> AppAlertSound.OFF
+                VoiceWarnings.Clip.PRAISE -> AppAlertSound.PRAISE
+                VoiceWarnings.Clip.NONE -> null
+            }
+            group != null && appSoundSettings.isEnabled(group)
+        }
+        val decision = warnings.onUpdate(closeness, st.off, now, eventEnabledCounts)
+        if (decision.clip != VoiceWarnings.Clip.NONE && !robotStartsNow && player?.isBusy != true) {
+            player?.play(decision.clip, decision.slot)
+        }
+        // Backed off (or an event was switched off): stop the current legacy distance warning.
+        else if (closeness < warnings.clearBelow || !eventEnabledCounts.values.any { it > 0 }) player?.stopDistanceWarning()
+
+        val dangerScreen = proximityAlertSettings.enabled && proximityAlertSettings.mode.showsDangerScreen
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
-            hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight), animate = !(interruptsArtwork && wasCovering))
+            hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight,
+            danger = dangerScreen), animate = !(interruptsArtwork && wasCovering))
         ui.showNotice(when {
             blind == BlindState.COVERED -> "الكاميرا متغطية. الحماية متوقفة."
             blind == BlindState.NO_PERMISSION -> "إذن الكاميرا متوقف. التطبيق مش شايف."
@@ -542,6 +617,11 @@ class MainActivity : AppCompatActivity() {
             mode == Mode.CHILD_ONLY && slowGuard.tripped -> "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل"
             else -> null
         })
+    }
+
+    companion object {
+        /** Normalized to the existing 0.50 raw screen cutoff: robot voice at 70%, danger screen at 100%. */
+        const val PROXIMITY_WARNING_THRESHOLD = 0.70f
     }
 
     override fun onResume() {

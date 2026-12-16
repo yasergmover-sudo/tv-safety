@@ -53,4 +53,35 @@ class ScreenshotTest {
         s.onSettingsToggle()
         paparazzi.snapshot(s.root)
     }
+
+    @Test fun proximityAlertSettings() {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
+            )
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL)
+        s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
+        s.render(UiState(), animate = false)
+        s.onSettingsToggle()
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun dangerScreen() {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
+            )
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL)
+        s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
+        s.render(UiState(dim = 1f, off = true, hasFace = true, closeness = 1f, danger = true), animate = false)
+        paparazzi.snapshot(s.root)
+    }
 }

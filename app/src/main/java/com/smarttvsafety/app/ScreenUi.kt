@@ -1,9 +1,11 @@
 package com.smarttvsafety.app
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,6 +16,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -27,6 +30,7 @@ data class UiState(
     val label: String? = null,    // e.g. child / adult (child mode only)
     val closeness: Float = 0f,    // 0..1 for the distance gauge
     val lowLight: Boolean = false, // the camera cannot see well: protection may not be working
+    val danger: Boolean = false,    // show the new danger screen instead of the legacy off screen
 )
 
 /** 270 degree ring gauge with the distance in the middle. */
@@ -45,6 +49,40 @@ class GaugeView(ctx: Context) : View(ctx) {
         t1.textSize = w * 0.34f; t2.textSize = w * 0.16f
         c.drawText(big, w / 2, w * 0.54f, t1)
         c.drawText(small, w / 2, w * 0.54f + w * 0.17f, t2)
+    }
+}
+
+/**
+ * Sharp, resolution-independent eye mark drawn from paths and circles at runtime.
+ * The danger screen's glow is a separate animated view behind this crisp outline.
+ */
+class EyeMarkView(ctx: Context) : View(ctx) {
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ScreenUi.RED
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 6f, ctx.resources.displayMetrics)
+    }
+    private val iris = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ScreenUi.RED; style = Paint.Style.FILL }
+    private val pupil = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ScreenUi.BG; style = Paint.Style.FILL }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val cx = w / 2f
+        val cy = h / 2f
+        val eye = Path().apply {
+            moveTo(w * 0.12f, cy)
+            cubicTo(w * 0.31f, h * 0.23f, w * 0.69f, h * 0.23f, w * 0.88f, cy)
+            cubicTo(w * 0.69f, h * 0.77f, w * 0.31f, h * 0.77f, w * 0.12f, cy)
+            close()
+        }
+        canvas.drawPath(eye, outline)
+        val r = minOf(w, h) * 0.16f
+        canvas.drawCircle(cx, cy, r, iris)
+        canvas.drawCircle(cx, cy, r * 0.45f, pupil)
     }
 }
 
@@ -95,30 +133,41 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val bottomScrim = scrim(false)
     private val dimView = View(ctx).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
 
-    // ---- off screen
+    // ---- legacy off screen and the new vector danger screen
     private val offTitle = tv("الشاشة اتقفلت", 48f, TEXT, true).apply { gravity = Gravity.CENTER }
     private val offSub = tv("ابعد عن الشاشة وهترجع تشتغل", 28f, MUTED).apply { gravity = Gravity.CENTER }
     private val offDist = tv("", 22f, MUTED).apply { gravity = Gravity.CENTER }
+    private val dangerTitle = tv("خطر", 68f, RED, true).apply { gravity = Gravity.CENTER }
+    private val dangerEye = EyeMarkView(ctx)
     private val offGlow = View(ctx).apply {
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000)).apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(300).toFloat(); colors = intArrayOf(0x44FF6B6B, 0x00000000); setGradientCenter(0.5f, 0.5f)
+            gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(300).toFloat(); colors = intArrayOf(0x66FF3B3B, 0x00000000); setGradientCenter(0.5f, 0.5f)
         }
     }
     private val offIcon = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_power); setPadding(dp(38), dp(38), dp(38), dp(38))
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FF6B6B); setStroke(dp(4), 0xFFFF6B6B.toInt()) }
     }
+    private val offContent = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        addView(offIcon, LinearLayout.LayoutParams(dp(170), dp(170)).apply { bottomMargin = dp(30) })
+        addView(offTitle); addView(offSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+        addView(offDist, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+    }
+    private val dangerContent = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        visibility = View.GONE
+        addView(dangerEye, LinearLayout.LayoutParams(dp(230), dp(165)).apply { bottomMargin = dp(18) })
+        addView(dangerTitle)
+    }
     private val offView = FrameLayout(ctx).apply {
         visibility = View.GONE; alpha = 0f; background = ColorDrawableCompat(BG)
         addView(offGlow, FrameLayout.LayoutParams(dp(900), dp(900), Gravity.CENTER))
-        val col = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(offIcon, LinearLayout.LayoutParams(dp(170), dp(170)).apply { bottomMargin = dp(30) })
-            addView(offTitle); addView(offSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
-            addView(offDist, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
-        }
-        addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        addView(offContent, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        addView(dangerContent, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
     }
+    private var dangerPulse: ValueAnimator? = null
+    private var showingDangerScreen = false
 
     // ---- status dock (bottom): gauge + status. The mode switch lives in the header menu now, so the
     // message gets the width the old tab strip used to take.
@@ -217,9 +266,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         textDirection = View.TEXT_DIRECTION_LTR
         contentDescription = "الحساسية بالظبط، من 0.60 لـ 1.60"
     }
-    /** Under the box, so it is obvious the number can be typed and not only slid. */
-    private val sensTypeHint = tv("اكتب الرقم هنا", if (short) 15f else 16f, MUTED).apply { gravity = Gravity.CENTER }
-
     private val sensRow = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
         addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -228,13 +274,53 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val sensRowWrap = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
         addView(sensRow, LinearLayout.LayoutParams(-1, -2))
-        addView(sensTypeHint, LinearLayout.LayoutParams(dp(150), -2).apply { marginStart = dp(12) })
+        addView(tv("اكتب الرقم هنا", if (short) 15f else 16f, MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
     }
     private val btnDemo = pill("فيديو تجريبي")
     private val btnPick = pill("اختار فيديو من التابلت")
     private val btnHide = pill("إخفاء الأزرار")
 
-    /** Spoken distance warnings: one switch, on by default, saved by MainActivity. */
+    private val btnAlertTest = pill("اختبار صوت الإنذار")
+    private var alertOn = false
+    private var alertMode = ProximityAlertMode.BOTH
+    private val proximitySwitch = Switch(ctx).apply {
+        showText = false
+        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
+        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
+        contentDescription = "إنذار القرب"
+    }
+    private val proximitySwitchRow = switchRow("تشغيل إنذار القرب", proximitySwitch).apply {
+        background = round(0x1AFFFFFF, 16, STROKE)
+    }
+    private val btnAlertScreen = modePill("شاشة بس")
+    private val btnAlertVoice = modePill("صوت بس")
+    private val btnAlertBoth = modePill("الاتنين")
+    private val alertModeRow = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+        background = round(0xFF1AFFFFFF.toInt(), 20)
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        addView(btnAlertScreen, LinearLayout.LayoutParams(0, dp(if (short) 38 else 44), 1f))
+        addView(btnAlertVoice, LinearLayout.LayoutParams(0, dp(if (short) 38 else 44), 1f))
+        addView(btnAlertBoth, LinearLayout.LayoutParams(0, dp(if (short) 38 else 44), 1f))
+    }
+
+    /** One switch per app event group; random recordings within a group share one switch. */
+    private val soundSwitches = AppAlertSound.values().associateWith { Switch(ctx).apply {
+        showText = false
+        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
+        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
+    } }
+    private val soundRows = AppAlertSound.values().map { sound -> switchRow(sound.label, soundSwitches.getValue(sound)) }
+    private val soundList = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        soundRows.forEachIndexed { index, soundRow ->
+            addView(soundRow, LinearLayout.LayoutParams(-1, dp(54)))
+            if (index < soundRows.lastIndex) addView(View(ctx).apply { setBackgroundColor(STROKE) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+    }
+    private var soundSettings = AppSoundSettings()
+
+    /** Spoken distance warnings already present in the app; their event groups have separate switches. */
     private val btnVoice = pill("التحذير الصوتي: شغال")
     private var voiceOn = true
 
@@ -248,29 +334,57 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     // Hidden until a second style has clips, so the panel never shows a choice that does nothing.
     private val styleRow = row(btnFunny, btnSerious).apply { visibility = View.GONE }
     private var styleChosen = VoiceStyle.FUNNY
+    private var legacyStyleAvailable = false
+    private fun modePill(t: String) = tv(t, if (short) 15f else 17f, TEXT, true).apply {
+        gravity = Gravity.CENTER; background = round(0x00000000, 16)
+        setPadding(dp(6), dp(7), dp(6), dp(7)); maxLines = 1
+    }
+    private fun switchRow(title: String, toggle: Switch) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), 0, dp(8), 0)
+        addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_VERTICAL })
+        addView(tv(title, 18f, TEXT), LinearLayout.LayoutParams(0, -1, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+    }
     private val btnCheck = pill("دوّر على تحديث")
     private val checkStatus = tv("", 17f, MUTED)
     private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
         setPadding(dp(if (short) 18 else 24), dp(if (short) 6 else 14), dp(if (short) 18 else 24), dp(if (short) 6 else 14))
     }
-    private val panel = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL; background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
-        setPadding(dp(if (short) 20 else 24), dp(if (short) 10 else 20), dp(if (short) 20 else 24), dp(if (short) 12 else 22)); visibility = View.GONE
-        addView(tv("الحساسية", 22f, TEXT, true))
-        addView(sensRowWrap, LinearLayout.LayoutParams(-1, -2))
-        addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 18f, MUTED))
-        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 8 else 16) })
+    private val panelContent = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
+        setPadding(dp(if (short) 20 else 24), dp(if (short) 10 else 20), dp(if (short) 20 else 24), dp(if (short) 12 else 22))
+        val sectionGap = dp(if (short) 10 else 14)
+        fun heading(text: String) = tv(text, 20f, TEXT, true)
+        addView(heading("إنذار القرب"))
+        addView(proximitySwitchRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
+        addView(alertModeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        addView(btnAlertTest, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+
+        addView(heading("الحساسية"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
+        addView(sensRowWrap, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 17f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+
+        addView(heading("أصوات التنبيهات"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
+        addView(soundList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+
+        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = sectionGap })
         if (short) {
-            // A phone held sideways is short: two buttons per line so the whole panel fits without scrolling.
-            // On a phone the voice switch and the style choice share a line: the panel must fit without scrolling.
-            addView(row(btnVoice, styleRow, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
-            addView(row(btnBlind, btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+            addView(row(styleRow, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         } else {
-            addView(row(btnVoice, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(row(btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
             addView(styleRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            addView(row(btnBlind, btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         }
+    }
+    private val panel = ScrollView(ctx).apply {
+        isFillViewport = true
+        clipToPadding = false
+        visibility = View.GONE
+        addView(panelContent, -1, -2)
     }
 
     // ---- update card (centre)
@@ -305,6 +419,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     init {
+        setAppSoundSettings(soundSettings)
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(topScrim, FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
         root.addView(bottomScrim, FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
@@ -313,7 +428,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(dock, FrameLayout.LayoutParams(capped(900), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
         root.addView(lowLightChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(96); rightMargin = dp(34) })
-        root.addView(panel, FrameLayout.LayoutParams(capped(648), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
+        root.addView(panel, FrameLayout.LayoutParams(capped(648), minOf(dp(720), ctx.resources.displayMetrics.heightPixels - dp(if (short) 84 else 120)), Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
         root.addView(menuCard, FrameLayout.LayoutParams(capped(240, 100), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 62 else 96); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(100) })
@@ -419,6 +534,67 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun dimAlpha() = dimView.alpha
     fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
 
+    private fun updateLegacyVoiceVisibility() {
+        btnVoice.visibility = View.GONE
+        btnBlind.visibility = View.GONE
+        styleRow.visibility = if (legacyStyleAvailable) View.VISIBLE else View.GONE
+    }
+
+    fun setAppSoundSettings(settings: AppSoundSettings) {
+        soundSettings = settings
+        for ((sound, toggle) in soundSwitches) toggle.isChecked = settings.isEnabled(sound)
+    }
+
+    fun onAppSoundToggled(cb: (AppAlertSound, Boolean) -> Unit) {
+        for ((sound, toggle) in soundSwitches) toggle.setOnCheckedChangeListener { _, enabled ->
+            soundSettings = soundSettings.withEnabled(sound, enabled)
+            cb(sound, enabled)
+        }
+    }
+
+    fun setProximityAlertSettings(settings: ProximityAlertSettings) {
+        alertOn = settings.enabled
+        alertMode = settings.mode
+        proximitySwitch.isChecked = alertOn
+        proximitySwitch.contentDescription = if (alertOn) "إنذار القرب شغال" else "إنذار القرب مقفول"
+        proximitySwitch.setOnCheckedChangeListener(null)
+        setAlertMode(alertMode)
+        updateLegacyVoiceVisibility()
+    }
+
+    private fun setAlertMode(mode: ProximityAlertMode) {
+        alertMode = mode
+        fun mark(button: TextView, selected: Boolean) {
+            button.setTextColor(if (selected) 0xFF06201C.toInt() else MUTED)
+            button.alpha = if (selected) 1f else 0.9f
+        }
+        mark(btnAlertScreen, mode == ProximityAlertMode.SCREEN_ONLY)
+        mark(btnAlertVoice, mode == ProximityAlertMode.VOICE_ONLY)
+        mark(btnAlertBoth, mode == ProximityAlertMode.BOTH)
+        btnAlertScreen.contentDescription = "شاشة سوداء فقط"
+        btnAlertVoice.contentDescription = "إنذار صوتي فقط"
+        btnAlertBoth.contentDescription = "شاشة سوداء وإنذار صوتي معًا"
+        btnAlertScreen.background = round(if (mode == ProximityAlertMode.SCREEN_ONLY) TEAL else 0x00000000, 16)
+        btnAlertVoice.background = round(if (mode == ProximityAlertMode.VOICE_ONLY) TEAL else 0x00000000, 16)
+        btnAlertBoth.background = round(if (mode == ProximityAlertMode.BOTH) TEAL else 0x00000000, 16)
+    }
+
+    fun onProximityAlertToggle(cb: (Boolean) -> Unit) {
+        proximitySwitch.setOnCheckedChangeListener { _, on ->
+            alertOn = on
+            proximitySwitch.contentDescription = if (on) "إنذار القرب شغال" else "إنذار القرب مقفول"
+            cb(on)
+        }
+    }
+
+    fun onProximityAlertModeSelected(cb: (ProximityAlertMode) -> Unit) {
+        btnAlertScreen.setOnClickListener { if (alertMode != ProximityAlertMode.SCREEN_ONLY) { setAlertMode(ProximityAlertMode.SCREEN_ONLY); cb(alertMode) } }
+        btnAlertVoice.setOnClickListener { if (alertMode != ProximityAlertMode.VOICE_ONLY) { setAlertMode(ProximityAlertMode.VOICE_ONLY); cb(alertMode) } }
+        btnAlertBoth.setOnClickListener { if (alertMode != ProximityAlertMode.BOTH) { setAlertMode(ProximityAlertMode.BOTH); cb(alertMode) } }
+    }
+
+    fun onProximityAlertTest(cb: () -> Unit) = btnAlertTest.setOnClickListener { cb() }
+
     fun setVoiceEnabled(on: Boolean) {
         voiceOn = on
         btnVoice.text = if (on) "التحذير الصوتي: شغال" else "التحذير الصوتي: مقفول"
@@ -428,7 +604,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     /** Shown only when a second style actually has clips, so no choice can play silence. */
     fun setStyleAvailable(available: Boolean) {
-        styleRow.visibility = if (available) View.VISIBLE else View.GONE
+        legacyStyleAvailable = available
+        updateLegacyVoiceVisibility()
     }
 
     fun setStyle(s: VoiceStyle) {
@@ -496,6 +673,30 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     private var offTarget = false
     private var dimTarget = 0f
+    private fun setDangerPulse(active: Boolean, animate: Boolean) {
+        if (!active) {
+            dangerPulse?.cancel()
+            dangerPulse = null
+            offGlow.alpha = 0.45f
+            return
+        }
+        if (!animate) {
+            dangerPulse?.cancel()
+            dangerPulse = null
+            offGlow.alpha = 0.5f
+            return
+        }
+        if (dangerPulse != null) return
+        dangerPulse = ValueAnimator.ofFloat(0.22f, 0.58f).apply {
+            duration = 3200L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { offGlow.alpha = it.animatedValue as Float }
+            start()
+        }
+    }
+
     fun render(s: UiState, animate: Boolean = true) {
         chrome.update(s.off, s.dim, s.lowLight)
         if (s.off && !offTarget) closePanels()
@@ -517,6 +718,14 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
                 offView.animate().alpha(0f).setDuration(300).withEndAction { offView.visibility = View.GONE }.start()
             } else { offView.alpha = 0f; offView.visibility = View.GONE }
         }
+        val showDanger = s.off && s.danger
+        if (showDanger != showingDangerScreen) {
+            showingDangerScreen = showDanger
+            offView.background = ColorDrawableCompat(if (showDanger) Color.BLACK else BG)
+        }
+        offContent.visibility = if (s.off && !showDanger) View.VISIBLE else View.GONE
+        dangerContent.visibility = if (showDanger) View.VISIBLE else View.GONE
+        setDangerPulse(showDanger, animate)
         val (txt, col) = when {
             s.off -> "قريب جدًا" to RED
             s.lowLight -> "الضوء واطي" to AMBER

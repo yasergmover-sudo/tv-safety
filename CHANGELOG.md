@@ -6,6 +6,10 @@
 
 ## 0.4.14 (versionCode 20)
 - The sensitivity box beside the slider now looks like a field: wider, brighter, with a visible edge, and «اكتب الرقم هنا» under it, so it is clear the number can be typed and not only slid. Same setting, same range 0.60 to 1.60, same saved value.
+- Optional proximity warning: the bundled robotic voice asks the child to move back at 70% of the existing screen-off threshold; the vector eye and «خطر» screen appears if the child moves closer. Both thresholds use the existing sensitivity control.
+- Three output modes: screen only, voice only, or both. The manual sound test is available in settings.
+- Separate switches for the robot warning, each existing warning group, and the two camera alerts. Video audio is ducked while an alert plays and restored afterward.
+- Unit tests and Paparazzi snapshots pass. The Android 8.0 (API 26) emulator install-and-launch check is run by main-branch CI.
 
 ## 0.4.13 (versionCode 19)
 - The app is called Smart TV: launcher label and the in-app header. The Arabic line in the loading artwork is unchanged.

@@ -353,8 +353,8 @@ def launch_emulator(camera: str, *, wipe: bool) -> None:
     emulator_log_file = (ARTIFACT_DIR / ("emulator-danger.log" if "imagefile:" in camera else "emulator-ui.log")).open("wb")
     emulator = subprocess.Popen(args, stdout=emulator_log_file, stderr=subprocess.STDOUT,
                                 env=os.environ.copy())
-    adb("wait-for-device", timeout=120)
-    deadline = time.time() + 600
+    adb("wait-for-device", timeout=420)
+    deadline = time.time() + 1200
     while time.time() < deadline:
         if emulator.poll() is not None:
             raise TestFailure(f"emulator exited early with status {emulator.returncode}")
@@ -362,7 +362,7 @@ def launch_emulator(camera: str, *, wipe: bool) -> None:
             break
         time.sleep(2)
     else:
-        raise TestFailure("Android API 26 emulator did not finish booting within 10 minutes")
+        raise TestFailure("Android API 26 emulator did not finish booting within 20 minutes")
     adb("root", timeout=20, check=False)
     adb("wait-for-device", timeout=60)
     uid = adb("shell", "id", "-u").strip()

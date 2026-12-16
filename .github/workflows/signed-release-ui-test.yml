@@ -16,11 +16,12 @@ permissions:
 jobs:
   signed-release-ui:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       contents: read
     env:
       RELEASE_TAG: v0.4.14
+      ANDROID_I_WANT_MY_TCG: "yes"
       ARTIFACT_DIR: ${{ github.workspace }}/signed-release-ui-artifacts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

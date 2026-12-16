@@ -1,5 +1,6 @@
 package com.smarttvsafety.app
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -196,6 +197,37 @@ object Updater {
     fun unknownSourcesIntent(ctx: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
 
+    /**
+     * The screens to try, in order: this app's own page first, and the generic lists only as a
+     * fallback for devices that have no page of their own.
+     */
+    fun unknownSourcesIntents(pkg: String): List<Intent> = listOf(
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$pkg")),
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES),
+        Intent(Settings.ACTION_SECURITY_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+    )
+
+    /** The first candidate this device can actually open, or null when none of them resolves. */
+    fun firstAvailable(candidates: List<Intent>, resolves: (Intent) -> Boolean): Intent? =
+        candidates.firstOrNull(resolves)
+
+    /**
+     * Takes him straight to the per-app «install unknown apps» page. The generic screens are tried
+     * only when this device has no page for the app, so a blocked install never leaves him hunting.
+     */
+    fun openUnknownSources(activity: Activity): Boolean {
+        val intent = firstAvailable(unknownSourcesIntents(activity.packageName)) {
+            activity.packageManager.resolveActivity(it, 0) != null
+        } ?: return false
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /** Resume only the exact asset, and hand off only a fully verified upgrade. */
     @Synchronized
     fun download(ctx: Context, info: UpdateInfo, onProgress: (Long, Long) -> Unit): File? =
@@ -218,6 +250,7 @@ object Updater {
                 return DownloadResult.Ok(out)
             }
             if (out.exists()) out.delete()
+            // Only a part file longer than the asset is unusable. Anything shorter is a resume point and is kept.
             if (part.exists() && part.length() > info.size) part.delete()
             val have = if (part.exists()) part.length() else 0L
             if (have < info.size) {
@@ -226,25 +259,19 @@ object Updater {
                 if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
                 try {
                     val code = c.responseCode
-                    val append = have > 0 && code == HttpURLConnection.HTTP_PARTIAL
-                    if (code != HttpURLConnection.HTTP_OK && !append) {
-                        // An unsatisfiable range cannot resume. The next check can start clean.
-                        if (have > 0 && code == 416) part.delete()
+                    if (code == 416 && have > 0) {
+                        // The server cannot resume this file at all. A clean start is the only way forward.
+                        part.delete()
                         return DownloadResult.Failed(DownloadFailure.SERVER)
                     }
-                    // A 200 response to a Range request is the full asset. Overwrite rather than append.
-                    var total = if (append) have else 0L
-                    c.inputStream.use { ins -> part.outputStreamForUpdate(append).use { os ->
-                        val buf = ByteArray(64 * 1024); var last = -1L
-                        while (true) {
-                            val n = ins.read(buf); if (n < 0) break
-                            total += n
-                            if (total > info.size) { part.delete(); return DownloadResult.Failed(DownloadFailure.VERIFY) }
-                            os.write(buf, 0, n)
-                            // Every byte count reaches the caller, so the screen can show real figures.
-                            if (total != last) { last = total; onProgress(total, info.size) }
-                        }
-                    } }
+                    val step = ResumePlan.step(have, code, ResumePlan.contentRangeStart(c.getHeaderField("Content-Range")))
+                    if (step !is ResumeStep.Append) {
+                        // Nothing was written and nothing was thrown away: the next attempt resumes here.
+                        return DownloadResult.Failed(DownloadFailure.SERVER)
+                    }
+                    // The bar starts at what is already on disk and only ever moves forward from there.
+                    val outcome = ResumeTransfer.receive(c.inputStream, part, have, info.size, step, onProgress)
+                    if (outcome.total > info.size) { part.delete(); return DownloadResult.Failed(DownloadFailure.VERIFY) }
                 } finally { c.disconnect() }
             }
             // A short file is kept for the next attempt; it is a dropped connection, not a bad asset.
@@ -264,8 +291,6 @@ object Updater {
         val out = File(File(ctx.cacheDir, "updates"), "${info.sha256}.apk")
         return if (out.isFile && out.length() == info.size && sha256(out) == info.sha256 && isValidUpgrade(ctx, out)) out else null
     }
-
-    private fun File.outputStreamForUpdate(append: Boolean) = java.io.FileOutputStream(this, append)
 
     private fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")

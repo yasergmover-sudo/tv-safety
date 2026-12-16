@@ -291,6 +291,60 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val btnHide = pill("إخفاء الأزرار")
 
     private val btnAlertTest = pill("اختبار صوت الإنذار")
+
+    /** The black danger screen: its own switch, so the voice can stay on while the screen is off. */
+    private val dangerSwitch = Switch(ctx).apply {
+        showText = false
+        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
+        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
+        tag = "danger-screen-switch"
+        isHapticFeedbackEnabled = false
+        contentDescription = "شاشة الخطر"
+    }
+    private val dangerRow = switchRow("شاشة الخطر والتعتيم (العين و«خطر»)", dangerSwitch).apply {
+        background = round(0x1AFFFFFF, 16, STROKE)
+        tag = "danger-screen-row"
+        isHapticFeedbackEnabled = false
+    }
+    private var dangerOn = true
+
+    /** His own sentence, said out loud by the device's own Arabic voice. */
+    val warningField = EditText(ctx).apply {
+        setText(WarningText.DEFAULT)
+        textSize = if (short) 18f else 20f
+        setTextColor(TEXT)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        background = round(0x33FFFFFF, 18, 0x8CFFFFFF.toInt(), 2)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        inputType = InputType.TYPE_CLASS_TEXT
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        maxLines = 2
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        textDirection = View.TEXT_DIRECTION_RTL
+        tag = "warning-text-field"
+        isHapticFeedbackEnabled = false
+        contentDescription = "الجملة اللي التطبيق بيقولها لما الطفل يقرب من الشاشة"
+    }
+    private val btnWarningTry = pill("جرّب").apply {
+        tag = "warning-text-try"
+        background = round(TEAL, 28); setTextColor(0xFF06201C.toInt())
+        isFocusable = true; isHapticFeedbackEnabled = false
+        contentDescription = "جرّب الجملة بصوت الجهاز قبل ما تحفظ"
+    }
+    /** Only ever filled when the device has no Arabic voice, which is said plainly here. */
+    private val warningVoiceStatus = tv("", if (short) 15f else 16f, AMBER).apply {
+        tag = "warning-text-status"
+        visibility = View.GONE
+    }
+    private val warningRow = LinearLayout(ctx).apply {
+        orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(warningField, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(btnWarningTry, LinearLayout.LayoutParams(-2, -2).apply {
+            if (narrow) topMargin = dp(8) else marginStart = dp(10)
+        })
+    }
     private var alertOn = false
     private var alertMode = ProximityAlertMode.BOTH
     private val proximitySwitch = Switch(ctx).apply {
@@ -473,6 +527,18 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(proximitySwitchRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
         addView(alertModeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         addView(btnAlertTest, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        addView(dangerRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
+        addView(tv("لما تقفلها، الطفل يسمع التحذير بس، والصورة تفضل زي ما هي من غير تعتيم ولا قطع.", if (short) 15f else 16f, MUTED).apply {
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2); rightMargin = dp(12) })
+
+        addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap })
+        addView(heading("جملة التحذير"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
+        addView(warningRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        addView(warningVoiceStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        addView(tv("دي الجملة اللي التطبيق بيقولها بصوت الجهاز لما الطفل يقرب. «جرّب» بتسمّعك الجملة قبل ما تحفظ.", if (short) 15f else 16f, MUTED).apply {
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
         addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap })
         addView(heading("الحساسية"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
@@ -626,6 +692,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     init {
         setAppSoundSettings(soundSettings)
+        setDangerScreenEnabled(dangerOn)
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(topScrim, FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
         root.addView(bottomScrim, FrameLayout.LayoutParams(-1, dp(300), Gravity.BOTTOM))
@@ -658,7 +725,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onMenuSettings(cb: () -> Unit) = menuSettings.setOnClickListener { hideMenu(); cb() }
     fun onDemo(cb: () -> Unit) = btnDemo.setOnClickListener { cb() }
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
-    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { sensField.clearFocus(); hideMenu(); cb() } }
+    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { sensField.clearFocus(); warningField.clearFocus(); hideMenu(); cb() } }
     /** The panel is a sheet: while it is open the safe-distance bar steps aside instead of peeking out from behind. */
     fun settingsShown() = panel.visibility == View.VISIBLE
     fun onSettingsToggle() {
@@ -912,6 +979,47 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     fun onProximityAlertTest(cb: () -> Unit) = btnAlertTest.setOnClickListener { cb() }
 
+    /** Puts his sentence in the field. Never overwrites what he is typing, unless force is set. */
+    fun setWarningText(t: String, force: Boolean = false) {
+        if (!force && warningField.hasFocus()) return
+        if (warningField.text.toString() != t) warningField.setText(t)
+    }
+
+    fun warningText(): String = warningField.text.toString()
+
+    /** He finished typing: done on the keyboard, or the field lost focus. */
+    fun onWarningTextCommitted(cb: (String) -> Unit) {
+        warningField.setOnEditorActionListener { _, actionId, event ->
+            val done = actionId == EditorInfo.IME_ACTION_DONE ||
+                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            if (done) { cb(warningField.text.toString()); warningField.clearFocus(); true } else false
+        }
+        warningField.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) cb(warningField.text.toString()) }
+    }
+
+    /** «جرّب»: says the sentence in the field right now, before anything is saved. */
+    fun onWarningTextTry(cb: (String) -> Unit) = btnWarningTry.setOnClickListener { cb(warningField.text.toString()) }
+
+    /** A device with no Arabic voice is told plainly here; the recorded warning keeps working. */
+    fun setSpeechVoice(voice: SpeechVoice) {
+        warningVoiceStatus.text = voice.label
+        warningVoiceStatus.visibility = if (voice.label.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    fun speechVoiceShown() = warningVoiceStatus.visibility == View.VISIBLE
+
+    fun setDangerScreenEnabled(on: Boolean) {
+        dangerOn = on
+        dangerSwitch.setOnCheckedChangeListener(null)
+        dangerSwitch.isChecked = on
+    }
+
+    fun dangerScreenEnabled() = dangerOn
+
+    fun onDangerScreenToggle(cb: (Boolean) -> Unit) {
+        dangerSwitch.setOnCheckedChangeListener { _, on -> dangerOn = on; cb(on) }
+    }
+
     fun setVoiceEnabled(on: Boolean) {
         voiceOn = on
         btnVoice.text = if (on) "التحذير الصوتي: شغال" else "التحذير الصوتي: مقفول"
@@ -970,6 +1078,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
         if (sheetClosable) hideSheet()
         if (sensField.hasFocus()) { sensField.clearFocus(); hideKeyboard() }
+        if (warningField.hasFocus()) { warningField.clearFocus(); hideKeyboard() }
     }
     fun showControls(show: Boolean, animate: Boolean = true) {
         chrome.controlsRequested = show

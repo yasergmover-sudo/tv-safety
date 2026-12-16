@@ -15,11 +15,38 @@ enum class ProximityAlertMode(val preferenceValue: String) {
     }
 }
 
-/** Settings that do not encode the trigger threshold, which is being settled separately. */
+/**
+ * Settings that do not encode the trigger threshold, which is being settled separately.
+ *
+ * [dangerScreen] is its own switch, on top of the three-way mode: the black eye screen can be turned
+ * off while the voice keeps warning, and the voice can be turned off while the screen keeps showing.
+ * Neither control can silence the other.
+ */
 data class ProximityAlertSettings(
     val enabled: Boolean = true,
     val mode: ProximityAlertMode = ProximityAlertMode.BOTH,
-)
+    val dangerScreen: Boolean = true,
+) {
+    /** The voice asks the child to step back: the alert is on and the mode includes sound. */
+    val playsVoice: Boolean get() = enabled && mode.playsVoice
+
+    /**
+     * The alert may touch the screen at all: dim it and show the black danger screen. Its own switch
+     * off means the picture is left exactly as it is - no overlay, no dimming, no stop - and only the
+     * voice warns. The three-way mode and the alert's own switch still own the screen when this is on.
+     */
+    val touchesScreen: Boolean get() = enabled && mode.showsDangerScreen && dangerScreen
+
+    /** The black eye screen itself, once the alert is allowed to touch the screen. */
+    val showsDangerScreen: Boolean get() = touchesScreen
+}
+
+/**
+ * What the app is allowed to show for this state. A danger screen switched off leaves the video
+ * exactly as it is, so a child who is only being spoken to never gets a half-interrupted picture.
+ */
+fun ProximityAlertSettings.shownState(st: DimState): DimState =
+    if (touchesScreen) st else st.copy(dim = 0f, off = false)
 
 /** User-facing alert event groups. Random recordings within a group remain interchangeable. */
 enum class AppAlertSound(val preferenceKey: String, val label: String, val selectable: Boolean) {

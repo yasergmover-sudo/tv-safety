@@ -97,6 +97,11 @@ class MainActivity : AppCompatActivity() {
     private var progressOpen = false
     private var downloadListener: ((DownloadUiState?) -> Unit)? = null
     private var downloadPercent = 0
+    // The line the app speaks, in the device's own Arabic voice. The recording stays as the fallback.
+    private var warningText = WarningText.DEFAULT
+    private var spokenWarning: SpokenWarning? = null
+    private var installAfterPermission = false
+    private var installLaunched = false
     private val clearProximityNotice = Runnable {
         proximityNoticeUntilUptimeMs = 0L
         ui.showNotice(currentStatusNotice)
@@ -111,8 +116,11 @@ class MainActivity : AppCompatActivity() {
         controller.sensitivity = prefs.getFloat("sens", 1f)
         proximityAlertSettings = ProximityAlertSettings(
             enabled = prefs.getBoolean("proximity_alert_enabled", true),
-            mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both"))
+            mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both")),
+            // The black danger screen has its own switch, independent of the voice.
+            dangerScreen = prefs.getBoolean(DANGER_SCREEN_KEY, true),
         )
+        warningText = WarningText.sanitize(prefs.getString(WARNING_TEXT_KEY, null))
         // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
         appSoundSettings = AppSoundSettings.fromPreference(
             prefs.getString(SOUND_CHOICE_KEY, null),
@@ -140,6 +148,8 @@ class MainActivity : AppCompatActivity() {
         ui.setMode(mode)
         ui.setProximityAlertSettings(proximityAlertSettings)
         ui.setAppSoundSettings(appSoundSettings)
+        ui.setWarningText(warningText)
+        ui.setDangerScreenEnabled(proximityAlertSettings.dangerScreen)
         ui.onAppSoundChosen { choice ->
             appSoundSettings = appSoundSettings.copy(choice = choice)
             prefs.edit().putString(SOUND_CHOICE_KEY, choice?.preferenceKey).apply()
@@ -185,8 +195,37 @@ class MainActivity : AppCompatActivity() {
             pokeControls(30000)
         }
         hasCamPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        val warningPlayer = WarningPlayer(this) { ducked ->
-            try { videoPlayer?.setVolume(if (ducked) 0.18f else 1f, if (ducked) 0.18f else 1f) } catch (_: Throwable) {}
+        val warningPlayer = WarningPlayer(this) { ducked -> duckVideo(ducked) }
+        // The device's own Arabic voice reads his line. If it has none, the recording below speaks instead.
+        val speech = SpokenWarning(this) { speaking -> duckVideo(speaking) }
+        spokenWarning = speech
+        speech.start { voice ->
+            runOnUiThread {
+                ui.setSpeechVoice(voice)
+                if (voice == SpeechVoice.NO_ARABIC) {
+                    updateStatusNotice("مفيش صوت عربي على الجهاز، فالتحذير هيتشغل بالتسجيل الموجود")
+                }
+                pokeControls(30000)
+            }
+        }
+        ui.onWarningTextCommitted { text ->
+            warningText = WarningText.sanitize(text)
+            prefs.edit().putString(WARNING_TEXT_KEY, warningText).apply()
+            ui.setWarningText(warningText, force = true)
+            pokeControls(30000)
+        }
+        ui.onWarningTextTry { text ->
+            val line = WarningText.sanitize(text)
+            if (speech.speak(line)) updateStatusNotice(null)
+            else if (warningPlayer.playProximityAlert(interrupt = true)) {
+                updateStatusNotice("مفيش صوت عربي على الجهاز، فالتطبيق قال التحذير المسجّل")
+            } else updateStatusNotice("استنى التحذير يخلص وجرّب تاني")
+            pokeControls(30000)
+        }
+        ui.onDangerScreenToggle { on ->
+            proximityAlertSettings = proximityAlertSettings.copy(dangerScreen = on)
+            prefs.edit().putBoolean(DANGER_SCREEN_KEY, on).apply()
+            pokeControls(30000)
         }
         player = warningPlayer
         ui.onProximityAlertToggle { on ->
@@ -511,8 +550,15 @@ class MainActivity : AppCompatActivity() {
                 downloading = false
                 downloadPercent = 100
                 downloadedApk = pendingUpdate?.let { Updater.existingFile(this, it) }
-                showDownloadStatus(if (downloadedApk != null) "جاهز. اضغط تثبيت" else "التحديث نزل", downloadedApk != null)
+                showDownloadStatus(if (downloadedApk != null) "جاهز. بنفتح التثبيت" else "التحديث نزل", downloadedApk != null)
                 if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(state.version))
+                // At 100% the installer opens by itself: no button press of his own. Android still
+                // asks its own one confirmation question for a sideloaded app.
+                val file = downloadedApk
+                if (file != null && !installLaunched) {
+                    installLaunched = true
+                    launchInstaller(file)
+                }
             }
             is DownloadUiState.Failed -> {
                 downloading = false
@@ -544,14 +590,18 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (!Updater.canInstall(this)) {
-            // Android blocks installs from this app: one tap to the right screen.
-            ui.setUpdateStatus("افتح الإعداد واسمح بالتثبيت من التطبيق، وبعدها اضغط تثبيت", false)
-            try { startActivity(Updater.unknownSourcesIntent(this)) } catch (_: Throwable) {}
+            // Android blocks installs from this app: go straight to this app's own permission page.
+            ui.setUpdateStatus("افتح الإعداد واسمح بالتثبيت من التطبيق، وبعدها التثبيت هيكمل لوحده", false)
+            if (!Updater.openUnknownSources(this)) {
+                updateStatusNotice("مقدرتش أفتح شاشة السماح بالتثبيت، افتحها من إعدادات الجهاز")
+            }
+            installAfterPermission = true
             return
         }
         progressOpen = true
         ui.hideUpdate()
         ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+        installLaunched = false
         downloadInBackground(info)
     }
 
@@ -581,12 +631,39 @@ class MainActivity : AppCompatActivity() {
 
     private fun launchInstaller(f: java.io.File) {
         if (!Updater.canInstall(this)) {
-            ui.setUpdateStatus("اسمح بالتثبيت من التطبيق ده في الشاشة اللي هتفتح، وارجع واضغط تاني", true)
-            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            // This app is not allowed to install yet: open its own «install unknown apps» page, and
+            // finish the install on the way back once he allows it there.
+            installAfterPermission = true
+            ui.setUpdateStatus("اسمح بالتثبيت من التطبيق ده في الشاشة اللي هتفتح، والتثبيت هيكمل لوحده", true)
+            if (!Updater.openUnknownSources(this)) {
+                ui.setUpdateStatus("افتح إعدادات الجهاز واسمح بالتثبيت من التطبيق ده", true)
+                updateStatusNotice("مقدرتش أفتح شاشة السماح بالتثبيت، افتحها من إعدادات الجهاز")
+            }
             return
         }
+        installAfterPermission = false
         ui.setUpdateStatus("تم التنزيل. اضغط تثبيت في شاشة أندرويد", true)
-        try { startActivity(Updater.installIntent(this, f)) } catch (e: Exception) { ui.setUpdateStatus("مقدرتش أفتح شاشة التثبيت", true) }
+        try {
+            startActivity(Updater.installIntent(this, f))
+        } catch (e: Exception) {
+            installLaunched = false
+            ui.setUpdateStatus("مقدرتش أفتح شاشة التثبيت", true)
+        }
+    }
+
+    /** The video is quiet while a warning speaks, from either the recording or the device's voice. */
+    private fun duckVideo(ducked: Boolean) {
+        try {
+            val volume = if (ducked) 0.18f else 1f
+            videoPlayer?.setVolume(volume, volume)
+        } catch (_: Throwable) {}
+    }
+
+    /** His line in the device's Arabic voice; the recorded warning when there is no Arabic voice. */
+    private fun speakProximity(): Boolean {
+        val speech = spokenWarning
+        if (speech != null && speech.speak(warningText)) return true
+        return player?.playProximityAlert(interrupt = true) == true
     }
 
     private fun demoUri() = Uri.parse("android.resource://$packageName/${R.raw.demo}")
@@ -766,21 +843,26 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createBitmap(src, l, t, r - l, b - t)
     }
 
-    private fun render(st: DimState, frac: Float?, label: String?, lowLight: Boolean) {
+    private fun render(raw: DimState, frac: Float?, label: String?, lowLight: Boolean) {
+        // With the danger screen switched off the alert must not touch the picture at all: no
+        // overlay, no dimming, no stop. The voice still warns at the same threshold.
+        val st = proximityAlertSettings.shownState(raw)
         val interruptsArtwork = PlaybackChrome.Safety.from(st.off, st.dim, lowLight) != PlaybackChrome.Safety.CLEAR
         val wasCovering = artwork != null
         if (interruptsArtwork && wasCovering) dismissArtwork()
         if (st.off && !lastOff) video.pause()
         else if (!st.off && lastOff) video.start()
         lastOff = st.off
-        val closeness = ((st.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
+        val closeness = ((raw.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
         val now = android.os.SystemClock.uptimeMillis()
         val proximityVoiceEnabled = proximityAlertSettings.enabled && proximityAlertSettings.mode.playsVoice &&
             appSoundSettings.isEnabled(AppAlertSound.PROXIMITY)
         val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
-        val robotStartsNow = proximityCadence.shouldPlay(proximityActive, now, player?.isBusy == true)
-        if (robotStartsNow && player?.playProximityAlert(interrupt = true) != true) proximityCadence.reset()
-        if (!proximityActive) player?.stopProximityAlert()
+        val speech = spokenWarning
+        val voiceBusy = player?.isBusy == true || speech?.isSpeaking == true
+        val robotStartsNow = proximityCadence.shouldPlay(proximityActive, now, voiceBusy)
+        if (robotStartsNow && !speakProximity()) proximityCadence.reset()
+        if (!proximityActive) { player?.stopProximityAlert(); speech?.stop() }
 
         val counts = player?.counts() ?: emptyMap()
         val eventEnabledCounts = counts.filter { (clip, _) ->
@@ -801,7 +883,7 @@ class MainActivity : AppCompatActivity() {
         // Backed off (or an event was switched off): stop the current legacy distance warning.
         else if (closeness < warnings.clearBelow || !eventEnabledCounts.values.any { it > 0 }) player?.stopDistanceWarning()
 
-        val dangerScreen = proximityAlertSettings.enabled && proximityAlertSettings.mode.showsDangerScreen
+        val dangerScreen = proximityAlertSettings.showsDangerScreen
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight,
             danger = dangerScreen), animate = !(interruptsArtwork && wasCovering))
@@ -823,6 +905,10 @@ class MainActivity : AppCompatActivity() {
         /** versionCode whose changelog has already been shown by itself. */
         private const val CHANGELOG_SEEN_KEY = "changelog_seen_code"
         private const val PROXIMITY_NOTICE_SHOWN_KEY = "proximity_alert_notice_shown"
+        /** The line the app says out loud, typed by him. */
+        internal const val WARNING_TEXT_KEY = "warning_text"
+        /** The black danger screen's own switch, independent of the voice. */
+        internal const val DANGER_SCREEN_KEY = "danger_screen"
         private const val PROXIMITY_NOTICE_DURATION_MS = 5_000L
         internal const val UPDATE_POLL_INTERVAL_MS = 10 * 60_000L
     }
@@ -831,6 +917,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         foreground = true
         updatePoll.run()
+        // He may have just allowed installs from this app: finish the install he already asked for.
+        if (installAfterPermission && Updater.canInstall(this)) {
+            val file = downloadedApk
+            if (file != null) {
+                installAfterPermission = false
+                launchInstaller(file)
+            }
+        }
         // The permission can be taken away while the app is in the background.
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted != hasCamPerm) {
@@ -853,7 +947,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null); player?.release(); super.onDestroy()
+        handler.removeCallbacksAndMessages(null); player?.release(); spokenWarning?.release(); super.onDestroy()
         downloadListener?.let { DownloadCenter.stopListening(it) }
         executor.shutdown(); checkExecutor.shutdownNow()
         detector.close(); try { classifier?.close() } catch (_: Throwable) {}

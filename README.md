@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.17 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.18 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -52,8 +52,23 @@ Android 8.0+ · front camera · landscape tablet or phone
   megabytes done out of the total, and the current speed, plus a warning not to close the app or cut the
   network. A dropped connection holds the partial and resumes by itself; the transfer keeps going in a
   silent foreground service, so closing and reopening the app brings the download back where it was. The
-  screen cannot be dismissed mid-transfer. It ends in «التحديث تم بنجاح» with a button that opens the new
-  version, or a plain-Arabic failure reason with retry.
+  screen cannot be dismissed mid-transfer. At 100% the system installer opens by itself; Android still asks
+  its own one confirmation question for an app installed outside the store. It ends in «التحديث تم بنجاح»,
+  or a plain-Arabic failure reason with retry.
+- **No restart from zero.** A download keeps the bytes it already has: a server that answers a resume request
+  with the whole file is handled by skipping the part already on disk, so the bar reaches 100% without
+  jumping back to the beginning. A partial is only thrown away when it is longer than the asset or its
+  SHA-256 does not match.
+- **Your own warning line.** Type the sentence the app says when a child gets close, in settings, and the
+  app speaks it with the device's own Arabic voice: one natural sentence, no bundled audio and no voice
+  styles. The default is «من فضلك ابعد عن الشاشة», and «جرّب» says the line immediately so you can hear it
+  before saving. If the device has no Arabic voice, settings says so plainly and the recorded warning keeps
+  playing instead, so the protection never goes silent.
+- **The danger screen is its own switch.** The black screen with the eye and «خطر» can be turned off while
+  the voice keeps warning, and the voice can be turned off while the screen keeps showing. The three-way
+  output mode stays as it was, and neither control can silence the other. With the screen switched off the
+  alert does not touch the picture at all: no black overlay, no dimming and no video stop, so the child hears
+  the warning while whatever they were watching stays exactly as it is.
 - **One selectable alert sound at a time.** «الإنذار الروبوت», «تحذير قريب» and «تحذير أقوى» exclude each other,
   and turning the chosen one off leaves them all off. The countdown, the screen-off line, the praise line and
   the two camera alerts keep their own switches and play alongside whichever sound is chosen.
@@ -68,7 +83,10 @@ in the background.
 The update needs a higher Android `versionCode`. The app checks that the release's published signing
 fingerprint matches the installed app before downloading; if it can't verify that match, it won't
 download. Later checks don't restart a ready or active download. A failed download can resume the
-same asset on the next check. The app still opens Android's own install prompt only when you tap Install.
+same asset on the next check. When the download reaches 100% the installer opens by itself; Android still
+asks its own confirmation for a sideloaded app, and that one tap is expected. If installs from this app are
+blocked, the install action opens this app's own «install unknown apps» page — the generic list only on a
+device that has no page for the app — and the install continues when you come back.
 
 ## Screenshots
 
@@ -86,7 +104,11 @@ Renders of the real UI code with a placeholder video and example numbers, not de
 |---|---|---|
 | ![loading](docs/screenshots/loading.png) | ![low light](docs/screenshots/low-light.png) | ![phone](docs/screenshots/phone.png) |
 
-| Proximity settings | Phone proximity settings | Proximity danger screen |
+| Warning line | Proximity settings | Phone proximity settings |
+|---|---|---|---|
+| ![warning line](docs/screenshots/warning-text.png) | ![proximity warning settings](docs/screenshots/proximity-warning-settings.png) | ![phone proximity warning settings](docs/screenshots/proximity-warning-phone.png) |
+
+| Proximity danger screen |
 |---|---|---|
 | ![proximity warning settings](docs/screenshots/proximity-warning-settings.png) | ![phone proximity warning settings](docs/screenshots/proximity-warning-phone.png) | ![danger screen](docs/screenshots/proximity-danger.png) |
 
@@ -115,6 +137,9 @@ latest release and to download it; `CAMERA` and `REQUEST_INSTALL_PACKAGES` cover
   emulator install-and-launch check. No real TV test has been done.
 - The spoken warnings, countdown, camera-covered detection, and proximity audio behavior are reasoned and unit
   tested, not verified on a physical TV.
+- The device voice (TextToSpeech in Arabic) and the automatic installer opening at 100% are written against
+  the Android APIs and covered by the UI and unit tests, but they need one real run on his tablet to be
+  confirmed: whether that tablet has an Arabic voice installed, and the one Android confirmation tap.
 - Arabic (Egyptian) interface, right-to-left. Landscape.
 
 ## Build

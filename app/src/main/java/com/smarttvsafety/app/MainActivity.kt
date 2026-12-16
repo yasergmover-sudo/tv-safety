@@ -54,7 +54,6 @@ class MainActivity : AppCompatActivity() {
     private val tracker = ScoreTracker()
     // Updates run on their own thread so they can never delay the camera analysis thread or the UI.
     private val checkExecutor = Executors.newSingleThreadExecutor()
-    private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val releaseFetcher = ReleaseFetcher()
     private var verifiedRelease: UpdateInfo? = null // check worker only
     private var pendingUpdate: UpdateInfo? = null
@@ -92,6 +91,12 @@ class MainActivity : AppCompatActivity() {
     private var proximityNoticePending = false
     private var proximityNoticeUntilUptimeMs = 0L
     private var currentStatusNotice: String? = null
+    // The shipped changelog: shown once by itself after an update, and any time from settings.
+    private var pendingChangelog: ChangelogRelease? = null
+    // The download screen: only the update he started opens it; a background download stays quiet.
+    private var progressOpen = false
+    private var downloadListener: ((DownloadUiState?) -> Unit)? = null
+    private var downloadPercent = 0
     private val clearProximityNotice = Runnable {
         proximityNoticeUntilUptimeMs = 0L
         ui.showNotice(currentStatusNotice)
@@ -108,32 +113,46 @@ class MainActivity : AppCompatActivity() {
             enabled = prefs.getBoolean("proximity_alert_enabled", true),
             mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both"))
         )
-        val previousVoiceEnabled = prefs.getBoolean("voice_warn", true)
-        val previousBlindEnabled = prefs.getBoolean("blind_warn", true)
-        appSoundSettings = AppSoundSettings(AppAlertSound.values().filterTo(mutableSetOf()) { sound ->
-            val fallback = when (sound) {
-                AppAlertSound.PROXIMITY -> true
-                AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> previousBlindEnabled
-                else -> previousVoiceEnabled
-            }
-            prefs.getBoolean("sound_group_${sound.preferenceKey}", fallback)
-        })
+        // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
+        appSoundSettings = AppSoundSettings.fromPreference(
+            prefs.getString(SOUND_CHOICE_KEY, null),
+        ) { sound -> prefs.getBoolean("sound_group_${sound.preferenceKey}", true) }
         if (!prefs.getBoolean(PROXIMITY_NOTICE_SHOWN_KEY, false)) {
             if (proximityAlertSettings.enabled) proximityNoticePending = true
             else prefs.edit().putBoolean(PROXIMITY_NOTICE_SHOWN_KEY, true).apply()
         }
         mode = if (prefs.getString("mode", "all") == "child") Mode.CHILD_ONLY else Mode.ALL
 
+        // A stored code that differs from the installed one means the app was updated: show what changed.
+        // No stored code at all is also an update, because every version before this screen lacks the key.
+        val installedCode = installedVersionCode().toInt()
+        val installedRelease = Changelog.load(this)[installedCode]
+        if (installedRelease != null &&
+            Changelog.shouldShowOnLaunch(prefs.getInt(CHANGELOG_SEEN_KEY, -1).takeIf { it > 0 }, installedCode, true)
+        ) {
+            pendingChangelog = installedRelease
+            // Marked before it is drawn, so it can never come back for the same version.
+            prefs.edit().putInt(CHANGELOG_SEEN_KEY, installedCode).apply()
+        }
+
         video = VideoView(this)
         ui = ScreenUi(this, video)
         ui.setMode(mode)
         ui.setProximityAlertSettings(proximityAlertSettings)
         ui.setAppSoundSettings(appSoundSettings)
+        ui.onAppSoundChosen { choice ->
+            appSoundSettings = appSoundSettings.copy(choice = choice)
+            prefs.edit().putString(SOUND_CHOICE_KEY, choice?.preferenceKey).apply()
+            // Whatever was playing belongs to the sound he just left.
+            proximityCadence.reset(); player?.stopProximityAlert()
+            warnings.reset(); player?.stopDistanceWarning()
+            pokeControls(30000)
+        }
+        // The countdown, screen-off, praise and camera alerts keep their own independent switches.
         ui.onAppSoundToggled { sound, enabled ->
             appSoundSettings = appSoundSettings.withEnabled(sound, enabled)
             prefs.edit().putBoolean("sound_group_${sound.preferenceKey}", enabled).apply()
             if (!enabled) when (sound) {
-                AppAlertSound.PROXIMITY -> { proximityCadence.reset(); player?.stopProximityAlert() }
                 AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> Unit
                 else -> warnings.reset()
             }
@@ -207,6 +226,13 @@ class MainActivity : AppCompatActivity() {
         }
         ui.onTapBackground { pokeControls() }
         ui.onCheck { pokeControls(30000); checkForUpdate(manual = true) }
+        ui.onWhatsNew { pokeControls(60000); showChangelog() }
+        ui.onWhatsNewClose { pokeControls() }
+        ui.onUpdateProgressAction { onProgressAction() }
+        ui.onUpdateProgressLater { progressOpen = false; pokeControls() }
+        downloadListener = { state -> runOnUiThread { onDownloadState(state) } }
+        downloadListener?.let { DownloadCenter.listen(it) }
+        restoreDownload()
         ui.onUpdateLater { ui.hideUpdate() }
         ui.onUpdateInstall { startUpdateInstall() }
         ui.seek.progress = ProximityController.progressFromSensitivity(controller.sensitivity)
@@ -236,6 +262,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (commit) ui.hideKeyboard()
         }
+        ui.setUpdateBadge(false)
         setContentView(ui.root)
         ui.render(UiState(), animate = false)
         updateStatusNotice(null)
@@ -282,11 +309,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             // No artwork is shown behind the permission prompt. Never leave the launch fast-path latched.
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
+            if (pendingChangelog != null) revealChangelog()
         }
     }
 
     private fun dismissArtwork() {
         launchSafetyPending = false
+        if (pendingChangelog != null) revealChangelog()
         artwork?.let { view ->
             artwork = null
             view.onDismiss = null
@@ -398,7 +427,7 @@ class MainActivity : AppCompatActivity() {
             CheckResult.Current -> {
                 pendingUpdate = null; rejectedUpdate = null; downloadedApk = null; downloadStatus = ""
                 ui.hideUpdate()
-                ui.setCheckStatus(CheckStatus.CURRENT)
+                ui.setCheckStatus(CheckStatus.CURRENT); refreshUpdateBadge()
             }
             is CheckResult.Incompatible -> {
                 val show = manual || rejectedUpdate != result.info
@@ -422,6 +451,7 @@ class MainActivity : AppCompatActivity() {
                     showDownloadStatus("جاهز. اضغط تثبيت", true)
                 }
                 if (manual || changed) ui.showUpdate(info.version, info.notes, downloadStatus, downloadedApk != null)
+                refreshUpdateBadge()
                 // Failed downloads resume on the next check. A ready or active download isn't restarted.
                 if (downloadedApk == null && !downloading) downloadInBackground(info)
             }
@@ -436,55 +466,117 @@ class MainActivity : AppCompatActivity() {
     private fun showDownloadStatus(status: String, ready: Boolean) {
         downloadStatus = status
         ui.setUpdateStatus(status, ready)
+        refreshUpdateBadge()
     }
 
-    /** File transfer uses its own worker so a manual check is never queued behind the APK. */
+    /** Green dot on the update row: a newer version exists and is not downloaded or downloading yet. */
+    private fun refreshUpdateBadge() {
+        ui.setUpdateBadge(pendingUpdate != null && downloadedApk == null && !downloading)
+    }
+
+    /** The transfer runs in a foreground service, so closing the app does not lose it. */
     private fun downloadInBackground(info: UpdateInfo, installAfter: Boolean = false) {
-        val ready = downloadedApk
-        if (ready != null) { if (installAfter) launchInstaller(ready); return }
-        if (downloading || !foreground) return
-        downloading = true
-        showDownloadStatus("بينزّل… 0%", false)
-        downloadExecutor.execute {
-            var lastShown = -10
-            val f = Updater.download(this, info) { p ->
-                if (p - lastShown >= 5 || p == 100) {
-                    lastShown = p
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && pendingUpdate == info) showDownloadStatus("بينزّل… $p%", false)
-                    }
-                }
+        val ready = downloadedApk ?: Updater.existingFile(this, info)
+        if (ready != null) {
+            downloadedApk = ready
+            if (installAfter) launchInstaller(ready)
+            return
+        }
+        if (!foreground) return
+        startDownloadService(info)
+    }
+
+    private fun startDownloadService(info: UpdateInfo) {
+        try {
+            val intent = UpdateDownloadService.intentFor(this, info)
+            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+        } catch (_: Throwable) {
+            showDownloadStatus("مقدرناش نبدأ التنزيل", false)
+        }
+    }
+
+    /** Every figure on the download screen comes from the service, never from a second copy. */
+    private fun onDownloadState(state: DownloadUiState?) {
+        when (state) {
+            null -> Unit
+            is DownloadUiState.Running -> {
+                downloading = true
+                downloadPercent = TransferFormat.percent(state.bytes, state.total)
+                showDownloadStatus(if (state.waitingForNetwork) "مستني الشبكة…" else "بينزّل… $downloadPercent%", false)
+                if (progressOpen) ui.showUpdateProgress(
+                    UpdateProgressUi.Downloading(state.version, state.bytes, state.total, state.bytesPerSecond, state.waitingForNetwork)
+                )
             }
-            runOnUiThread {
+            is DownloadUiState.Ready -> {
                 downloading = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (pendingUpdate != info) {
-                    pendingUpdate?.let { if (foreground) downloadInBackground(it) }
-                    return@runOnUiThread
-                }
-                if (f == null) {
-                    showDownloadStatus("مقدرتش أنزّل التحديث. جرّب الفحص تاني", false)
-                    return@runOnUiThread
-                }
-                downloadedApk = f
-                val ok = Updater.canInstall(this)
-                showDownloadStatus(if (ok) "جاهز. اضغط تثبيت" else "اضغط تثبيت عشان تفتح إعداد السماح بالتثبيت", true)
-                if (installAfter && ok && foreground) launchInstaller(f)
+                downloadPercent = 100
+                downloadedApk = pendingUpdate?.let { Updater.existingFile(this, it) }
+                showDownloadStatus(if (downloadedApk != null) "جاهز. اضغط تثبيت" else "التحديث نزل", downloadedApk != null)
+                if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(state.version))
+            }
+            is DownloadUiState.Failed -> {
+                downloading = false
+                showDownloadStatus("مقدرتش أنزّل التحديث", false)
+                if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Failed(state.version, state.failure))
             }
         }
     }
 
+    /** A transfer that was running when the app closed is shown again and picks up where it stopped. */
+    private fun restoreDownload() {
+        val record = UpdateDownloadService.record(this) ?: return
+        if (record.state != DownloadRecord.RUNNING) return
+        val info = record.toInfo()
+        if (pendingUpdate == null) pendingUpdate = info
+        downloading = true
+        progressOpen = true
+        ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+        startDownloadService(info)
+    }
+
+    /** He tapped install: open the download screen, then use the existing download, not a second one. */
     private fun startUpdateInstall() {
         val info = pendingUpdate ?: return
+        val ready = downloadedApk
+        if (ready != null) {
+            progressOpen = true
+            ui.showUpdateProgress(UpdateProgressUi.Ready(info.version))
+            return
+        }
         if (!Updater.canInstall(this)) {
             // Android blocks installs from this app: one tap to the right screen.
             ui.setUpdateStatus("افتح الإعداد واسمح بالتثبيت من التطبيق، وبعدها اضغط تثبيت", false)
             try { startActivity(Updater.unknownSourcesIntent(this)) } catch (_: Throwable) {}
             return
         }
-        val ready = downloadedApk
-        if (ready != null) { launchInstaller(ready); return }
-        downloadInBackground(info, installAfter = true)
+        progressOpen = true
+        ui.hideUpdate()
+        ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+        downloadInBackground(info)
+    }
+
+    /** The one button on the download screen: install when the file is ready, retry when it is not. */
+    private fun onProgressAction() {
+        val file = downloadedApk
+        if (file != null) { launchInstaller(file); return }
+        val info = pendingUpdate ?: return
+        progressOpen = true
+        ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+        downloadInBackground(info)
+    }
+
+    /** The changelog of the version on this device, opened by hand from settings. */
+    private fun showChangelog() {
+        val release = Changelog.load(this)[installedVersionCode().toInt()] ?: return
+        if (ui.settingsShown()) ui.onSettingsToggle()
+        ui.showWhatsNew(release)
+    }
+
+    /** The same screen, opened by itself on the first launch after an update. */
+    private fun revealChangelog() {
+        val release = pendingChangelog ?: return
+        pendingChangelog = null
+        ui.showWhatsNew(release)
     }
 
     private fun launchInstaller(f: java.io.File) {
@@ -726,6 +818,10 @@ class MainActivity : AppCompatActivity() {
         /** Normalized to the existing 0.50 raw screen cutoff: robot voice at 70%, danger screen at 100%. */
         const val PROXIMITY_WARNING_THRESHOLD = 0.70f
         const val PROXIMITY_ENABLED_NOTICE = "إنذار القرب اتفعّل، تقدر تقفله من الإعدادات"
+        /** The one alert sound he chose; absent means the first sound. */
+        private const val SOUND_CHOICE_KEY = "sound_choice"
+        /** versionCode whose changelog has already been shown by itself. */
+        private const val CHANGELOG_SEEN_KEY = "changelog_seen_code"
         private const val PROXIMITY_NOTICE_SHOWN_KEY = "proximity_alert_notice_shown"
         private const val PROXIMITY_NOTICE_DURATION_MS = 5_000L
         internal const val UPDATE_POLL_INTERVAL_MS = 10 * 60_000L
@@ -758,7 +854,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null); player?.release(); super.onDestroy()
-        executor.shutdown(); checkExecutor.shutdownNow(); downloadExecutor.shutdown()
+        downloadListener?.let { DownloadCenter.stopListening(it) }
+        executor.shutdown(); checkExecutor.shutdownNow()
         detector.close(); try { classifier?.close() } catch (_: Throwable) {}
     }
 }

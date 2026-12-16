@@ -123,6 +123,12 @@ object UpdateLogic {
     }
 }
 
+/** How a download ended: a verified file, or the reason it stopped. */
+sealed interface DownloadResult {
+    data class Ok(val file: File) : DownloadResult
+    data class Failed(val failure: DownloadFailure) : DownloadResult
+}
+
 enum class SignerVerdict { MATCH, MISMATCH, UNAVAILABLE }
 
 /** Keeps an ETag only together with the usable release it describes. Confine to the check worker. */
@@ -192,12 +198,25 @@ object Updater {
 
     /** Resume only the exact asset, and hand off only a fully verified upgrade. */
     @Synchronized
-    fun download(ctx: Context, info: UpdateInfo, onProgress: (Int) -> Unit): File? {
+    fun download(ctx: Context, info: UpdateInfo, onProgress: (Long, Long) -> Unit): File? =
+        when (val r = downloadWithReason(ctx, info, onProgress)) {
+            is DownloadResult.Ok -> r.file
+            is DownloadResult.Failed -> null
+        }
+
+    /**
+     * The same download, but it says why it stopped, so the screen can tell him in plain Arabic
+     * instead of dropping him back to settings. Resume, hash and signer checks are unchanged.
+     */
+    @Synchronized
+    fun downloadWithReason(ctx: Context, info: UpdateInfo, onProgress: (Long, Long) -> Unit): DownloadResult {
         return try {
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
             val part = File(dir, "${info.sha256}.apk.part")
             val out = File(dir, "${info.sha256}.apk")
-            if (out.isFile && out.length() == info.size && sha256(out) == info.sha256 && isValidUpgrade(ctx, out)) return out
+            if (out.isFile && out.length() == info.size && sha256(out) == info.sha256 && isValidUpgrade(ctx, out)) {
+                return DownloadResult.Ok(out)
+            }
             if (out.exists()) out.delete()
             if (part.exists() && part.length() > info.size) part.delete()
             val have = if (part.exists()) part.length() else 0L
@@ -211,28 +230,39 @@ object Updater {
                     if (code != HttpURLConnection.HTTP_OK && !append) {
                         // An unsatisfiable range cannot resume. The next check can start clean.
                         if (have > 0 && code == 416) part.delete()
-                        return null
+                        return DownloadResult.Failed(DownloadFailure.SERVER)
                     }
                     // A 200 response to a Range request is the full asset. Overwrite rather than append.
                     var total = if (append) have else 0L
                     c.inputStream.use { ins -> part.outputStreamForUpdate(append).use { os ->
-                        val buf = ByteArray(64 * 1024); var last = -1
+                        val buf = ByteArray(64 * 1024); var last = -1L
                         while (true) {
                             val n = ins.read(buf); if (n < 0) break
                             total += n
-                            if (total > info.size) { part.delete(); return null }
+                            if (total > info.size) { part.delete(); return DownloadResult.Failed(DownloadFailure.VERIFY) }
                             os.write(buf, 0, n)
-                            val p = (total * 100 / info.size).toInt()
-                            if (p != last) { last = p; onProgress(p) }
+                            // Every byte count reaches the caller, so the screen can show real figures.
+                            if (total != last) { last = total; onProgress(total, info.size) }
                         }
                     } }
                 } finally { c.disconnect() }
             }
-            if (part.length() != info.size) return null // keep short files for the next attempt
-            if (sha256(part) != info.sha256) { part.delete(); return null }
-            if (!part.renameTo(out)) return null
-            if (isValidUpgrade(ctx, out)) out else { out.delete(); null }
-        } catch (_: Exception) { null }
+            // A short file is kept for the next attempt; it is a dropped connection, not a bad asset.
+            if (part.length() != info.size) return DownloadResult.Failed(DownloadFailure.NETWORK)
+            if (sha256(part) != info.sha256) { part.delete(); return DownloadResult.Failed(DownloadFailure.VERIFY) }
+            if (!part.renameTo(out)) return DownloadResult.Failed(DownloadFailure.DISK)
+            if (isValidUpgrade(ctx, out)) DownloadResult.Ok(out) else { out.delete(); DownloadResult.Failed(DownloadFailure.INCOMPATIBLE) }
+        } catch (_: java.io.IOException) {
+            DownloadResult.Failed(DownloadFailure.NETWORK)
+        } catch (_: Exception) {
+            DownloadResult.Failed(DownloadFailure.UNKNOWN)
+        }
+    }
+
+    /** The verified file already on disk for this release, if an earlier transfer finished. */
+    fun existingFile(ctx: Context, info: UpdateInfo): File? {
+        val out = File(File(ctx.cacheDir, "updates"), "${info.sha256}.apk")
+        return if (out.isFile && out.length() == info.size && sha256(out) == info.sha256 && isValidUpgrade(ctx, out)) out else null
     }
 
     private fun File.outputStreamForUpdate(append: Boolean) = java.io.FileOutputStream(this, append)

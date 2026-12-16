@@ -22,22 +22,52 @@ data class ProximityAlertSettings(
 )
 
 /** User-facing alert event groups. Random recordings within a group remain interchangeable. */
-enum class AppAlertSound(val preferenceKey: String, val label: String) {
-    PROXIMITY("proximity", "الإنذار الروبوت"),
-    CALM("calm", "تحذير قريب"),
-    STRONG("strong", "تحذير أقوى"),
-    COUNTDOWN("countdown", "العد التنازلي"),
-    OFF("off", "صوت الشاشة السوداء"),
-    PRAISE("praise", "تشجيع عند الابتعاد"),
-    BLIND_COVERED("camera_covered", "الكاميرا متغطية"),
-    BLIND_PERMISSION("camera_permission", "إذن الكاميرا"),
+enum class AppAlertSound(val preferenceKey: String, val label: String, val selectable: Boolean) {
+    PROXIMITY("proximity", "الإنذار الروبوت", true),
+    CALM("calm", "تحذير قريب", true),
+    STRONG("strong", "تحذير أقوى", true),
+    COUNTDOWN("countdown", "العد التنازلي", false),
+    OFF("off", "صوت الشاشة السوداء", false),
+    PRAISE("praise", "تشجيع عند الابتعاد", false),
+    BLIND_COVERED("camera_covered", "الكاميرا متغطية", false),
+    BLIND_PERMISSION("camera_permission", "إذن الكاميرا", false);
+
+    companion object {
+        /** The three sounds that exclude each other. Everything else keeps its own switch. */
+        val SELECTABLE = values().filter { it.selectable }
+        val ALWAYS_ON_GROUPS = values().filterNot { it.selectable }.toSet()
+    }
 }
 
-data class AppSoundSettings(val enabled: Set<AppAlertSound> = AppAlertSound.values().toSet()) {
-    fun isEnabled(sound: AppAlertSound) = sound in enabled
-    fun withEnabled(sound: AppAlertSound, value: Boolean): AppSoundSettings = copy(
-        enabled = if (value) enabled + sound else enabled - sound
-    )
+/**
+ * The selectable alert sounds are one choice: picking one turns the others off, and turning the
+ * chosen one off leaves them all off. The countdown, the screen-off line, the praise and the camera
+ * alerts are not part of that group and keep their own switches, so a safety warning is never
+ * silenced by a sound preference.
+ */
+data class AppSoundSettings(
+    val choice: AppAlertSound? = AppAlertSound.PROXIMITY,
+    val others: Set<AppAlertSound> = AppAlertSound.ALWAYS_ON_GROUPS,
+) {
+    fun isEnabled(sound: AppAlertSound): Boolean =
+        if (sound.selectable) sound == choice else sound in others
+
+    fun withEnabled(sound: AppAlertSound, value: Boolean): AppSoundSettings = when {
+        !sound.selectable -> copy(others = if (value) others + sound else others - sound)
+        value -> copy(choice = sound)
+        choice == sound -> copy(choice = null)
+        else -> this
+    }
+
+    companion object {
+        /** The saved choice and the saved switches; anything unset starts on. */
+        fun fromPreference(choiceKey: String?, othersOn: (AppAlertSound) -> Boolean): AppSoundSettings =
+            AppSoundSettings(
+                choice = if (choiceKey == null) AppAlertSound.PROXIMITY
+                else AppAlertSound.SELECTABLE.firstOrNull { it.preferenceKey == choiceKey },
+                others = AppAlertSound.ALWAYS_ON_GROUPS.filterTo(mutableSetOf()) { othersOn(it) },
+            )
+    }
 }
 
 /**

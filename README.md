@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.16 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.17 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -43,6 +43,20 @@ Android 8.0+ · front camera · landscape tablet or phone
 - **Sensitivity** from 0.60 to 1.60, adjusted by slider or by typing a number. The number field and slider
   stay in sync and save the same value.
 - **A bar that folds away** behind a small arrow, so nobody changes the mode by accident while watching.
+- **What changed in this version.** «التحديثات الجديدة» in settings shows the version installed on this device,
+  its release date, and what was added, changed and fixed. The same screen opens by itself once after an
+  update and never again for that version. The notes ship inside the APK, so they work offline.
+- **A green dot** on the update row means a newer version exists. It clears once the update is installed or
+  its download is under way.
+- **A download you can watch.** Starting an update shows a progress screen with the real percentage, the
+  megabytes done out of the total, and the current speed, plus a warning not to close the app or cut the
+  network. A dropped connection holds the partial and resumes by itself; the transfer keeps going in a
+  silent foreground service, so closing and reopening the app brings the download back where it was. The
+  screen cannot be dismissed mid-transfer. It ends in «التحديث تم بنجاح» with a button that opens the new
+  version, or a plain-Arabic failure reason with retry.
+- **One selectable alert sound at a time.** «الإنذار الروبوت», «تحذير قريب» and «تحذير أقوى» exclude each other,
+  and turning the chosen one off leaves them all off. The countdown, the screen-off line, the praise line and
+  the two camera alerts keep their own switches and play alongside whichever sound is chosen.
 
 ## Checking for updates
 
@@ -75,6 +89,10 @@ Renders of the real UI code with a placeholder video and example numbers, not de
 | Proximity settings | Phone proximity settings | Proximity danger screen |
 |---|---|---|
 | ![proximity warning settings](docs/screenshots/proximity-warning-settings.png) | ![phone proximity warning settings](docs/screenshots/proximity-warning-phone.png) | ![danger screen](docs/screenshots/proximity-danger.png) |
+
+| What's new in this version | Update download | Update finished |
+|---|---|---|
+| ![what's new](docs/screenshots/whats-new.png) | ![update download](docs/screenshots/update-progress.png) | ![update done](docs/screenshots/update-done.png) |
 
 ## Install
 

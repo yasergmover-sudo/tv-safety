@@ -95,6 +95,7 @@ enum class CheckStatus(val label: String) {
     INCOMPATIBLE("التحديث مش متوافق مع النسخة دي"),
 }
 
+
 /** All views, built in code (RTL Arabic, dark). Video is passed in so tests can use a placeholder. */
 class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     companion object {
@@ -313,19 +314,37 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(btnAlertBoth, LinearLayout.LayoutParams(0, dp(if (short) 38 else 44), 1f))
     }
 
-    /** One switch per app event group; random recordings within a group share one switch. */
-    private val soundSwitches = AppAlertSound.values().associateWith { Switch(ctx).apply {
+    /**
+     * The three selectable alert sounds are one radio group: choosing one turns the others off, and the
+     * row itself toggles, so the chosen sound can be turned off and leave them all off. The countdown,
+     * screen-off, praise and camera alerts keep their own switches underneath.
+     */
+    private val soundRadios = AppAlertSound.SELECTABLE.associateWith { RadioButton(ctx).apply {
+        isClickable = false; isFocusable = false; isHapticFeedbackEnabled = false
+        buttonTintList = android.content.res.ColorStateList.valueOf(TEAL)
+    } }
+    private val soundSwitches = AppAlertSound.ALWAYS_ON_GROUPS.associateWith { Switch(ctx).apply {
         showText = false
         thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
         trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
     } }
-    private val soundRows = AppAlertSound.values().map { sound -> switchRow(sound.label, soundSwitches.getValue(sound)) }
+    private fun radioRow(title: String, radio: RadioButton) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), 0, dp(8), 0)
+        isFocusable = true
+        isHapticFeedbackEnabled = false
+        addView(radio, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_VERTICAL })
+        addView(tv(title, 18f, TEXT), LinearLayout.LayoutParams(0, -1, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+    }
+    private val soundRows = AppAlertSound.SELECTABLE.map { sound -> sound to radioRow(sound.label, soundRadios.getValue(sound)) }
+    private val otherSoundRows = AppAlertSound.values().filterNot { it.selectable }
+        .map { sound -> sound to switchRow(sound.label, soundSwitches.getValue(sound)) }
     private val soundList = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        soundRows.forEachIndexed { index, soundRow ->
-            addView(soundRow, LinearLayout.LayoutParams(-1, dp(54)))
-            if (index < soundRows.lastIndex) addView(View(ctx).apply { setBackgroundColor(STROKE) }, LinearLayout.LayoutParams(-1, dp(1)))
-        }
+        soundRows.forEach { (_, soundRow) -> addView(soundRow, LinearLayout.LayoutParams(-1, dp(54))) }
+        addView(View(ctx).apply { setBackgroundColor(STROKE) }, LinearLayout.LayoutParams(-1, dp(1)))
+        otherSoundRows.forEach { (_, soundRow) -> addView(soundRow, LinearLayout.LayoutParams(-1, dp(54))) }
     }
     private var soundSettings = AppSoundSettings()
 
@@ -361,6 +380,17 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         visibility = View.GONE
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
+    private val checkLabel = tv("افحص التحديثات دلوقتي", if (short) 18f else 19f, TEXT, true).apply {
+        tag = "update-check-label"
+        gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+    }
+    /** A dot, not a banner: the same row says «اضغط للتحديث» while this is showing. */
+    private val checkBadge = View(ctx).apply {
+        tag = "update-check-badge"
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(TEAL); setStroke(dp(2), 0xCC0E1626.toInt()) }
+        visibility = View.GONE
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     private val checkBell = ImageView(ctx).apply {
         setImageResource(R.drawable.ic_update_bell)
         setColorFilter(TEAL)
@@ -380,9 +410,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             addState(intArrayOf(android.R.attr.state_focused), round(0x285EEAD4, 26, TEAL, 2))
             addState(intArrayOf(), round(0x1AFFFFFF, 26, STROKE))
         }
-        addView(tv("افحص التحديثات دلوقتي", if (short) 18f else 19f, TEXT, true).apply {
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-        }, LinearLayout.LayoutParams(-2, -2))
+        addView(checkLabel, LinearLayout.LayoutParams(-2, -2))
+        addView(checkBadge, LinearLayout.LayoutParams(dp(12), dp(12)).apply { leftMargin = dp(10) })
         addView(checkBell, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(10) })
         isFocusable = true
         isHapticFeedbackEnabled = false
@@ -393,6 +422,38 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             }
         }
     }
+    /** «التحديثات الجديدة»: opens the shipped changelog for the version installed on this device. */
+    private val btnWhatsNew = LinearLayout(ctx).apply {
+        // Label right, chevron left, even in an Android LTR locale, like the update-check row above it.
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+        gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+        tag = "whats-new-button"
+        minimumHeight = dp(48)
+        val hp = dp(if (short) 18 else 24); val vp = dp(if (short) 6 else 14)
+        setPadding(hp, vp, hp, vp)
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), round(0x405EEAD4, 26, TEAL, 2))
+            addState(intArrayOf(android.R.attr.state_focused), round(0x285EEAD4, 26, TEAL, 2))
+            addState(intArrayOf(), round(0x1AFFFFFF, 26, STROKE))
+        }
+        addView(tv("التحديثات الجديدة", if (short) 18f else 19f, TEXT, true).apply {
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(-2, -2))
+        addView(tv("\u2039", if (short) 22f else 24f, MUTED, true).apply {
+            gravity = Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        isFocusable = true
+        isHapticFeedbackEnabled = false
+        contentDescription = "التحديثات الجديدة: اللي اتضاف واللي اتغير واللي اتصلح في النسخة اللي على الجهاز"
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = Button::class.java.name
+            }
+        }
+    }
+
     private fun divider() = View(ctx).apply { setBackgroundColor(STROKE) }
     private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
@@ -406,6 +467,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         fun heading(text: String) = tv(text, 20f, TEXT, true)
         addView(btnCheck, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT })
         addView(checkStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); rightMargin = dp(12) })
+        addView(btnWhatsNew, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6); gravity = Gravity.RIGHT })
         addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(8) })
         addView(heading("إنذار القرب"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
         addView(proximitySwitchRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
@@ -466,6 +528,102 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         elevation = dp(6).toFloat()
     }
 
+    // ---- overlay sheet: the shipped changelog, and the update download. One card at a time.
+    private val sheetScrim = View(ctx).apply { setBackgroundColor(0xCC000000.toInt()); isClickable = true }
+    private val sheetHeight = minOf(dp(760), ctx.resources.displayMetrics.heightPixels - dp(if (short) 52 else 120))
+
+    private val whatsNewTitle = tv("التحديثات الجديدة", if (short) 21f else 30f, TEXT, true)
+    private val whatsNewSub = tv("", if (short) 14f else 19f, MUTED).apply { tag = "whats-new-subtitle" }
+    private val whatsNewEmpty = tv("مفيش تفاصيل مسجلة للنسخة دي", if (short) 17f else 19f, MUTED).apply { visibility = View.GONE }
+    private val whatsNewList = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        tag = "whats-new-list"
+    }
+    private val whatsNewScroll = ScrollView(ctx).apply {
+        isFillViewport = true; clipToPadding = false
+        addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            addView(whatsNewList, LinearLayout.LayoutParams(-1, -2))
+            addView(whatsNewEmpty, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        }, -1, -2)
+    }
+    private val whatsNewClose = pill("تمام").apply {
+        tag = "whats-new-close"
+        background = round(TEAL, 28); setTextColor(0xFF06201C.toInt())
+        isFocusable = true; isHapticFeedbackEnabled = false
+    }
+    private val whatsNewCard = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = round(0xF20E1626.toInt(), 32, STROKE, 2); visibility = View.GONE
+        setPadding(dp(if (short) 22 else 36), dp(if (short) 14 else 26), dp(if (short) 22 else 36), dp(if (short) 14 else 24))
+        elevation = dp(14).toFloat()
+        // The close button rides in the header, so a short screen gives every spare pixel to the list.
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.TOP
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                addView(whatsNewTitle, LinearLayout.LayoutParams(-1, -2))
+                addView(whatsNewSub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (short) 4 else 8) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(whatsNewClose, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(14) })
+        }
+        addView(header, LinearLayout.LayoutParams(-1, -2))
+        addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(if (short) 8 else 16) })
+        addView(whatsNewScroll, LinearLayout.LayoutParams(-1, 0).apply { weight = 1f })
+    }
+
+    private val progTitle = tv("", if (short) 26f else 30f, TEXT, true).apply { tag = "update-progress-title" }
+    private val progVersion = tv("", if (short) 16f else 18f, MUTED)
+    private val progDetail = tv("", if (short) 17f else 19f, TEXT).apply { tag = "update-progress-detail" }
+    private val progPercent = tv("", if (short) 28f else 34f, TEAL, true).apply { gravity = Gravity.CENTER; tag = "update-progress-percent" }
+    /** Megabytes of the total, and the current speed, so he can see it is moving. */
+    private val progFigures = tv("", if (short) 15f else 17f, MUTED).apply { gravity = Gravity.CENTER; tag = "update-progress-figures" }
+    private val progBar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+        tag = "update-progress-bar"
+        max = 100
+        progressTintList = android.content.res.ColorStateList.valueOf(TEAL)
+        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x33FFFFFF)
+        isHapticFeedbackEnabled = false
+    }
+    private val progAction = pill("").apply {
+        tag = "update-progress-action"
+        background = round(TEAL, 28); setTextColor(0xFF06201C.toInt())
+        isFocusable = true; isHapticFeedbackEnabled = false
+    }
+    private val progLater = pill("بعدين").apply {
+        tag = "update-progress-later"
+        isFocusable = true; isHapticFeedbackEnabled = false
+    }
+    private val progressCard = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = round(0xF20E1626.toInt(), 32, STROKE, 2); visibility = View.GONE
+        setPadding(dp(36), dp(28), dp(36), dp(26)); elevation = dp(14).toFloat()
+        addView(progTitle, LinearLayout.LayoutParams(-1, -2))
+        addView(progVersion, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        addView(progDetail, LinearLayout.LayoutParams(capped(560, 130), -2).apply { topMargin = dp(14) })
+        addView(progPercent, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        addView(progFigures, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        addView(progBar, LinearLayout.LayoutParams(-1, dp(16)).apply { topMargin = dp(10) })
+        val buttons = LinearLayout(ctx).apply {
+            orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            addView(progAction, LinearLayout.LayoutParams(-2, -2))
+            addView(progLater, LinearLayout.LayoutParams(-2, -2).apply {
+                if (narrow) topMargin = dp(10) else marginStart = dp(12)
+            })
+        }
+        addView(buttons, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(22) })
+    }
+
+    private val sheet = FrameLayout(ctx).apply {
+        visibility = View.GONE
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(sheetScrim, FrameLayout.LayoutParams(-1, -1))
+        addView(whatsNewCard, FrameLayout.LayoutParams(capped(820), sheetHeight, Gravity.CENTER))
+        addView(progressCard, FrameLayout.LayoutParams(capped(720), -2, Gravity.CENTER))
+    }
+
     init {
         setAppSoundSettings(soundSettings)
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -479,6 +637,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(panel, FrameLayout.LayoutParams(capped(648), minOf(dp(720), ctx.resources.displayMetrics.heightPixels - dp(if (short) 84 else 120)), Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
         root.addView(menuCard, FrameLayout.LayoutParams(capped(240, 100), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 62 else 96); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        root.addView(sheet, FrameLayout.LayoutParams(-1, -1))
+        sheetScrim.setOnClickListener { if (sheetClosable) hideSheet() }
         root.addView(notice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(100) })
     }
 
@@ -500,6 +660,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
     fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { sensField.clearFocus(); hideMenu(); cb() } }
     /** The panel is a sheet: while it is open the safe-distance bar steps aside instead of peeking out from behind. */
+    fun settingsShown() = panel.visibility == View.VISIBLE
     fun onSettingsToggle() {
         val open = panel.visibility != View.VISIBLE
         panel.visibility = if (open) View.VISIBLE else View.GONE
@@ -554,6 +715,96 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onUpdateInstall(cb: () -> Unit) = updBtnInstall.setOnClickListener { cb() }
     fun onUpdateLater(cb: () -> Unit) = updBtnLater.setOnClickListener { cb() }
 
+    /**
+     * The update row keeps its one label. A green dot alone says a newer version exists; it is
+     * cleared once the update is installed or its download is under way.
+     */
+    fun setUpdateBadge(show: Boolean) {
+        checkBadge.visibility = if (show) View.VISIBLE else View.GONE
+        btnCheck.contentDescription = if (show) "افحص التحديثات دلوقتي. فيه تحديث جديد متاح" else "افحص التحديثات دلوقتي"
+    }
+    fun updateBadgeShown() = checkBadge.visibility == View.VISIBLE
+
+    fun onWhatsNew(cb: () -> Unit) = btnWhatsNew.setOnClickListener { cb() }
+    fun onWhatsNewClose(cb: () -> Unit) { whatsNewClose.setOnClickListener { hideSheet(); cb() } }
+
+    /** The changelog of the version installed on this device: version, date, then one column of entries. */
+    fun showWhatsNew(release: ChangelogRelease) {
+        sheetClosable = true
+        whatsNewSub.text = release.subtitle
+        whatsNewList.removeAllViews()
+        val entrySize = if (short) 17f else 19f
+        var first = true
+        for (group in release.groups) {
+            if (!first) whatsNewList.addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(10) })
+            first = false
+            val color = when (group.kind) {
+                ChangelogKind.ADDED -> TEAL
+                ChangelogKind.CHANGED -> AMBER
+                ChangelogKind.FIXED -> MUTED
+            }
+            whatsNewList.addView(tv(group.title, if (short) 18f else 21f, color, true).apply {
+                setPadding(0, dp(if (short) 8 else 16), 0, dp(if (short) 2 else 4))
+            }, LinearLayout.LayoutParams(-1, -2))
+            for (entry in group.entries) {
+                whatsNewList.addView(divider(), LinearLayout.LayoutParams(-1, dp(1)))
+                whatsNewList.addView(tv("• $entry", entrySize, TEXT).apply {
+                    setLineSpacing(dp(4).toFloat(), 1f)
+                    setPadding(dp(2), dp(if (short) 6 else 12), dp(2), dp(if (short) 6 else 12))
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+        }
+        whatsNewEmpty.visibility = if (release.isEmpty) View.VISIBLE else View.GONE
+        showCard(whatsNewCard)
+    }
+    fun whatsNewShown() = sheet.visibility == View.VISIBLE && whatsNewCard.visibility == View.VISIBLE
+
+    fun onUpdateProgressAction(cb: () -> Unit) = progAction.setOnClickListener { cb() }
+    fun onUpdateProgressLater(cb: () -> Unit) { progLater.setOnClickListener { hideSheet(); cb() } }
+
+    /** The download screen: what is happening, how far it got, and what he can do next. */
+    fun showUpdateProgress(state: UpdateProgressUi) {
+        progTitle.text = state.title
+        progVersion.text = "النسخة ${state.version}"
+        progDetail.text = state.detail
+        val downloading = state is UpdateProgressUi.Downloading
+        progBar.visibility = if (downloading) View.VISIBLE else View.GONE
+        progPercent.visibility = if (downloading) View.VISIBLE else View.GONE
+        progFigures.visibility = if (downloading) View.VISIBLE else View.GONE
+        if (state is UpdateProgressUi.Downloading) {
+            progBar.progress = state.shown
+            progPercent.text = "${state.shown}%"
+            progFigures.text = state.figures
+        }
+        progAction.text = when (state) {
+            is UpdateProgressUi.Ready -> "ثبّت النسخة الجديدة"
+            is UpdateProgressUi.Failed -> "جرّب تاني"
+            else -> ""
+        }
+        progAction.visibility = if (downloading) View.GONE else View.VISIBLE
+        // While bytes are moving there is no way out of this screen: no later button, no scrim tap.
+        progLater.visibility = if (downloading) View.GONE else View.VISIBLE
+        sheetClosable = !downloading
+        showCard(progressCard)
+    }
+    fun updateProgressShown() = sheet.visibility == View.VISIBLE && progressCard.visibility == View.VISIBLE
+    fun updateProgressPercent() = progBar.progress
+
+    private var sheetClosable = true
+
+    private fun showCard(card: View) {
+        whatsNewCard.visibility = if (card === whatsNewCard) View.VISIBLE else View.GONE
+        progressCard.visibility = if (card === progressCard) View.VISIBLE else View.GONE
+        sheet.visibility = View.VISIBLE
+        hideMenu()
+    }
+    fun hideSheet() {
+        sheet.visibility = View.GONE
+        whatsNewCard.visibility = View.GONE
+        progressCard.visibility = View.GONE
+    }
+    fun sheetShown() = sheet.visibility == View.VISIBLE
+
     /** The handle sits on the card's leading edge. It folds only the idle card, never an alert. */
     fun onDockToggle(cb: (Boolean) -> Unit) {
         chevron.setOnClickListener {
@@ -594,15 +845,29 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     fun setAppSoundSettings(settings: AppSoundSettings) {
         soundSettings = settings
+        for ((sound, radio) in soundRadios) radio.isChecked = settings.isEnabled(sound)
         for ((sound, toggle) in soundSwitches) toggle.isChecked = settings.isEnabled(sound)
     }
 
+    /** One choice among the selectable sounds; null when he turned the chosen one off. */
+    fun onAppSoundChosen(cb: (AppAlertSound?) -> Unit) {
+        for ((sound, soundRow) in soundRows) soundRow.setOnClickListener {
+            val next = if (soundSettings.isEnabled(sound)) null else sound
+            setAppSoundSettings(soundSettings.withEnabled(sound, next != null))
+            cb(next)
+        }
+    }
+
+    /** The countdown, screen-off, praise and camera alerts: independent, as they were. */
     fun onAppSoundToggled(cb: (AppAlertSound, Boolean) -> Unit) {
         for ((sound, toggle) in soundSwitches) toggle.setOnCheckedChangeListener { _, enabled ->
             soundSettings = soundSettings.withEnabled(sound, enabled)
             cb(sound, enabled)
         }
     }
+    fun soundChoice() = soundSettings.choice
+    fun soundRowFor(sound: AppAlertSound) = soundRows.firstOrNull { it.first == sound }?.second
+        ?: otherSoundRows.first { it.first == sound }.second
 
     fun setProximityAlertSettings(settings: ProximityAlertSettings) {
         alertOn = settings.enabled
@@ -703,6 +968,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
     private fun closePanels() {
         panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
+        if (sheetClosable) hideSheet()
         if (sensField.hasFocus()) { sensField.clearFocus(); hideKeyboard() }
     }
     fun showControls(show: Boolean, animate: Boolean = true) {

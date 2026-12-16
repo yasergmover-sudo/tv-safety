@@ -6,6 +6,7 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 /** The same screens at phone size, in landscape, because the app is locked to sensorLandscape. */
 class PhoneScreenshotTest {
@@ -105,6 +106,51 @@ class PhoneScreenshotTest {
         s.setMode(Mode.ALL)
         s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
         s.render(UiState(dim = 1f, off = true, hasFace = true, closeness = 1f, danger = true), animate = false)
+        paparazzi.snapshot(s.root)
+    }
+
+    private fun changelogRelease(): ChangelogRelease {
+        val file = listOf(File("src/main/assets/changelog.json"), File("app/src/main/assets/changelog.json"))
+            .first { it.isFile }
+        return Changelog.parse(file.readText()).getValue(23)
+    }
+
+    private fun plainUi(): ScreenUi {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
+            )
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL)
+        s.render(UiState(0f, false, 58, true, null, 0.4f), animate = false)
+        return s
+    }
+
+    @Test fun whatsNew() {
+        val s = plainUi()
+        s.showWhatsNew(changelogRelease())
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun updateDownload() {
+        val s = plainUi()
+        s.showUpdateProgress(UpdateProgressUi.Downloading("0.4.17", 47L * 1024 * 1024, 100L * 1024 * 1024, 2_400_000L))
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun updateDownloadDone() {
+        val s = plainUi()
+        s.showUpdateProgress(UpdateProgressUi.Ready("0.4.17"))
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun settingsWithUpdateBadge() {
+        val s = plainUi()
+        s.onSettingsToggle()
+        s.setUpdateBadge(true)
         paparazzi.snapshot(s.root)
     }
 }

@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      version_code: ${{ steps.source.outputs.version_code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,6 +42,9 @@ jobs:
             exit 1
           }
           echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
+          version_code="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]\+\([0-9]\+\)[[:space:]]*$/\1/p' app/build.gradle)"
+          [[ "$version_code" =~ ^[0-9]+$ ]] || { echo "::error::Could not read versionCode from app/build.gradle"; exit 1; }
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "Verified release source commit on main: $actual_sha"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -107,6 +111,7 @@ jobs:
       contents: write
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+      VERSION_CODE: ${{ needs.build.outputs.version_code }}
       RELEASE_TAG: v0.4.14
     steps:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -147,6 +152,7 @@ jobs:
           : "${ANDROID_RELEASE_KEYSTORE_PASSWORD:?Release keystore password not configured}"
           [[ "$EXPECTED_SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::Invalid versionCode output"; exit 1; }
 
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
@@ -176,7 +182,7 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$output"
             package="$("$tools/aapt2" dump badging "$output" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='20' versionName='0.4.14'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='$VERSION_CODE' versionName='0.4.14'"* ]]
 
             case "$label" in
               arm32) expected="armeabi-v7a" ;;
@@ -208,7 +214,7 @@ jobs:
 
           **مهم:** ده إصدار تجريبي. التثبيت وسلوك الكاميرا والأداء والسلامة لم يتم التحقق منها على كل الأجهزة الفعلية. المسافة والعمر تقديرات تقريبية وليسا ضمانًا للسلامة. التحديث فوق نسخة موجودة يتطلب نفس شهادة التوقيع.
           NOTES
-          printf '\n- رقم إصدار أندرويد: 0.4.14 (versionCode 15)\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في إصدار 0.4.9.\n' "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
+          printf '\n- رقم إصدار أندرويد: 0.4.14 (versionCode %s)\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في إصدار 0.4.9.\n' "$VERSION_CODE" "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
           printf '\n### بصمة SHA-256 للملفات\n\n' >> signed/RELEASE-NOTES.md
           while read -r hash name; do printf -- '- `%s`: `%s`\n' "$name" "$hash"; done < signed/SHA256SUMS.txt >> signed/RELEASE-NOTES.md
 
@@ -259,7 +265,7 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$apk"
             package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='20' versionName='0.4.14'"* ]]
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='$VERSION_CODE' versionName='0.4.14'"* ]]
           done
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
           {

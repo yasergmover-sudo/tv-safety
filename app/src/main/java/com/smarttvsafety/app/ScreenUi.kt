@@ -202,11 +202,12 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     /** The same setting as the slider, typed as an exact number. 0.60 to 1.60, two decimals. */
     val sensField = EditText(ctx).apply {
         setText(ProximityController.formatSensitivity(1f))
-        textSize = 22f
+        textSize = 26f
         setTextColor(TEXT)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         gravity = Gravity.CENTER
-        background = round(0x1AFFFFFF, 18, STROKE)
+        // A field has to look like one: lighter than the buttons around it, with a visible edge.
+        background = round(0x33FFFFFF, 18, 0x8CFFFFFF.toInt(), 2)
         setPadding(dp(8), dp(6), dp(8), dp(6))
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         imeOptions = EditorInfo.IME_ACTION_DONE
@@ -216,10 +217,18 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         textDirection = View.TEXT_DIRECTION_LTR
         contentDescription = "الحساسية بالظبط، من 0.60 لـ 1.60"
     }
+    /** Under the box, so it is obvious the number can be typed and not only slid. */
+    private val sensTypeHint = tv("اكتب الرقم هنا", if (short) 15f else 16f, MUTED).apply { gravity = Gravity.CENTER }
+
     private val sensRow = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
-        addView(seek, LinearLayout.LayoutParams(0, dp(46), 1f))
-        addView(sensField, LinearLayout.LayoutParams(dp(120), dp(46)).apply { marginStart = dp(12) })
+        addView(seek, LinearLayout.LayoutParams(0, dp(48), 1f))
+        addView(sensField, LinearLayout.LayoutParams(dp(150), dp(48)).apply { marginStart = dp(12) })
+    }
+    private val sensRowWrap = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        addView(sensRow, LinearLayout.LayoutParams(-1, -2))
+        addView(sensTypeHint, LinearLayout.LayoutParams(dp(150), -2).apply { marginStart = dp(12) })
     }
     private val btnDemo = pill("فيديو تجريبي")
     private val btnPick = pill("اختار فيديو من التابلت")
@@ -243,13 +252,13 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val checkStatus = tv("", 17f, MUTED)
     private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
-        setPadding(dp(if (short) 18 else 24), dp(if (short) 8 else 14), dp(if (short) 18 else 24), dp(if (short) 8 else 14))
+        setPadding(dp(if (short) 18 else 24), dp(if (short) 6 else 14), dp(if (short) 18 else 24), dp(if (short) 6 else 14))
     }
     private val panel = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
-        setPadding(dp(if (short) 20 else 24), dp(if (short) 14 else 20), dp(if (short) 20 else 24), dp(if (short) 16 else 22)); visibility = View.GONE
+        setPadding(dp(if (short) 20 else 24), dp(if (short) 10 else 20), dp(if (short) 20 else 24), dp(if (short) 12 else 22)); visibility = View.GONE
         addView(tv("الحساسية", 22f, TEXT, true))
-        addView(sensRow, LinearLayout.LayoutParams(-1, -2))
+        addView(sensRowWrap, LinearLayout.LayoutParams(-1, -2))
         addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 18f, MUTED))
         addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 8 else 16) })
         if (short) {

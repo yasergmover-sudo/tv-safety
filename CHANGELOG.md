@@ -4,6 +4,9 @@
 - The app now wears the shield from the brand artwork: adaptive launcher icon (background, foreground and a monochrome layer for themed icons), matching legacy icons for launchers that ignore adaptive icons, and the shield as the system splash icon.
 - The loading artwork is unchanged: the wordmark, the shine and the star are as approved.
 
+## 0.4.14 (versionCode 20)
+- The sensitivity box beside the slider now looks like a field: wider, brighter, with a visible edge, and «اكتب الرقم هنا» under it, so it is clear the number can be typed and not only slid. Same setting, same range 0.60 to 1.60, same saved value.
+
 ## 0.4.13 (versionCode 19)
 - The app is called Smart TV: launcher label and the in-app header. The Arabic line in the loading artwork is unchanged.
 - New icon from the approved artwork: the flat screen with the shield inside, as an adaptive icon (background gradient, foreground mark, monochrome layer for themed icons), legacy square and round mipmaps, and the splash icon.

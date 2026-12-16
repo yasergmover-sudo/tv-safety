@@ -117,8 +117,11 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         handler.postDelayed(restore, len + 300L)
     }
 
-    fun playProximityAlert(): Boolean {
-        if (isBusy) return false
+    fun playProximityAlert(interrupt: Boolean = false): Boolean {
+        if (isBusy) {
+            if (!interrupt) return false
+            stop()
+        }
         if (!proximityLoaded) {
             if (proximitySoundId == 0) return false
             pendingProximityAlert = true
@@ -175,7 +178,10 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     }
 
     /** Stops the warning at once (the child backed off) and gives the video its volume back. */
-    fun stop() { if (stream != 0 || ducked) { handler.removeCallbacks(restore); endPlayback() } }
+    fun stop() {
+        pendingProximityAlert = false
+        if (stream != 0 || ducked) { handler.removeCallbacks(restore); endPlayback() }
+    }
 
     fun release() { stop(); pool.release() }
 

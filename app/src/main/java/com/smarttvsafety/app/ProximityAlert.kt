@@ -17,7 +17,7 @@ enum class ProximityAlertMode(val preferenceValue: String) {
 
 /** Settings that do not encode the trigger threshold, which is being settled separately. */
 data class ProximityAlertSettings(
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
     val mode: ProximityAlertMode = ProximityAlertMode.BOTH,
 )
 
@@ -49,15 +49,18 @@ class AlertCadence(private val repeatIntervalMs: Long = DEFAULT_REPEAT_INTERVAL_
 
     init { require(repeatIntervalMs > 0L) }
 
-    /** True once immediately, then only after the interval and when the player is idle. */
+    /** Immediate first warning even if a clip is busy; later repeats wait for idle and the interval. */
     fun shouldPlay(active: Boolean, nowMs: Long, playerBusy: Boolean): Boolean {
         if (!active) {
             reset()
             return false
         }
-        if (playerBusy) return false
         val last = lastStartedAtMs
-        if (last != null && nowMs - last < repeatIntervalMs) return false
+        if (last == null) {
+            lastStartedAtMs = nowMs
+            return true
+        }
+        if (playerBusy || nowMs - last < repeatIntervalMs) return false
         lastStartedAtMs = nowMs
         return true
     }

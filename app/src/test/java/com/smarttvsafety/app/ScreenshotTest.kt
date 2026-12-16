@@ -64,9 +64,27 @@ class ScreenshotTest {
         }
         val s = ScreenUi(ctx, fakeVideo)
         s.setMode(Mode.ALL)
-        s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
+        s.setProximityAlertSettings(ProximityAlertSettings())
+        s.setAppSoundSettings(AppSoundSettings())
         s.render(UiState(), animate = false)
         s.onSettingsToggle()
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun proximityAlertEnabledNotice() {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
+            )
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL)
+        s.setProximityAlertSettings(ProximityAlertSettings())
+        s.setAppSoundSettings(AppSoundSettings())
+        s.render(UiState(), animate = false)
+        s.showNotice(MainActivity.PROXIMITY_ENABLED_NOTICE)
         paparazzi.snapshot(s.root)
     }
 

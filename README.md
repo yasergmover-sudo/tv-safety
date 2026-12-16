@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.14 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.15 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental. Not tested on a physical device.** Nobody has run this on real hardware yet, so treat it as a
@@ -26,11 +26,13 @@ Android 8.0+ · front camera · landscape tablet or phone
 - **Spoken warnings.** Fifteen recorded Arabic lines in three stages, in a playful or a serious voice, with a
   countdown before the screen turns off and a praise line when the child backs away. Each alert group has
   its own switch.
-- **Proximity warning.** An optional bundled robot voice asks the child to move back at a closer threshold;
+- **Proximity warning. On by default.** The bundled robot voice asks the child to move back at a closer threshold;
   if they continue toward the screen, a black screen shows a vector eye and «خطر». Both thresholds follow the
-  existing sensitivity control: the voice starts at 70% of the screen-off threshold. Choose screen only,
-  voice only, or both. The video audio ducks while a warning plays and returns afterward. A manual sound-test
-  button is included.
+  existing sensitivity control: the voice starts at 70% of the screen-off threshold. The alert and its voice
+  start enabled; turn either off in settings. When the child crosses the voice threshold, the robot line cuts off
+  any warning clip already playing, and that interrupted line does not resume. A one-time first-launch notice says
+  the proximity alert is on and points to settings. Choose screen only, voice only, or both. The video audio ducks
+  while a warning plays and returns afterward. A manual sound-test button is included.
 - **Sound switches.** Independently control the proximity clip, calm warning, stronger warning, countdown,
   screen-off line, praise, camera-covered alert, and missing-camera-permission alert. Random clip variations
   within an event group share its switch.

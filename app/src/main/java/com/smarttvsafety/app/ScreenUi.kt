@@ -404,8 +404,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(r, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(22) })
     }
 
-    private val notice = tv("", 18f, TEXT).apply {
-        background = round(0xCC7F1D1D.toInt(), 18); setPadding(dp(16), dp(10), dp(16), dp(10)); visibility = View.GONE
+    private val notice = tv("", 18f, 0xFF20180A.toInt(), true).apply {
+        background = round(0xC4FFB020.toInt(), 18, 0x99FFE0A8.toInt(), 1)
+        setPadding(dp(16), dp(10), dp(16), dp(10)); visibility = View.GONE
     }
 
     // ---- low-light warning: small amber chip in the top corner, on the dark fade, away from the video

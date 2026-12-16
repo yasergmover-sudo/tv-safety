@@ -72,6 +72,13 @@ class MainActivity : AppCompatActivity() {
     private var currentVideoUri: Uri? = null
     private var artwork: StartupArtwork? = null
     @Volatile private var launchSafetyPending = false
+    private var proximityNoticePending = false
+    private var proximityNoticeUntilUptimeMs = 0L
+    private var currentStatusNotice: String? = null
+    private val clearProximityNotice = Runnable {
+        proximityNoticeUntilUptimeMs = 0L
+        ui.showNotice(currentStatusNotice)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -81,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
         controller.sensitivity = prefs.getFloat("sens", 1f)
         proximityAlertSettings = ProximityAlertSettings(
-            enabled = prefs.getBoolean("proximity_alert_enabled", false),
+            enabled = prefs.getBoolean("proximity_alert_enabled", true),
             mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both"))
         )
         val previousVoiceEnabled = prefs.getBoolean("voice_warn", true)
@@ -94,6 +101,10 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.getBoolean("sound_group_${sound.preferenceKey}", fallback)
         })
+        if (!prefs.getBoolean(PROXIMITY_NOTICE_SHOWN_KEY, false)) {
+            if (proximityAlertSettings.enabled) proximityNoticePending = true
+            else prefs.edit().putBoolean(PROXIMITY_NOTICE_SHOWN_KEY, true).apply()
+        }
         mode = if (prefs.getString("mode", "all") == "child") Mode.CHILD_ONLY else Mode.ALL
 
         video = VideoView(this)
@@ -157,7 +168,7 @@ class MainActivity : AppCompatActivity() {
             pokeControls(30000)
         }
         ui.onProximityAlertTest {
-            if (!warningPlayer.playProximityAlert()) ui.showNotice("استنى الإنذار يخلص وجرب تاني")
+            if (!warningPlayer.playProximityAlert()) updateStatusNotice("استنى الإنذار يخلص وجرب تاني")
             pokeControls(30000)
         }
         // The style picker only appears when a second set of recordings exists.
@@ -210,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(ui.root)
         ui.render(UiState(), animate = false)
+        updateStatusNotice(null)
         pokeControls()
 
         video.setOnPreparedListener {
@@ -225,10 +237,10 @@ class MainActivity : AppCompatActivity() {
             if (failedUri != null && failedUri != demoUri()) {
                 // VideoView reports most decoder and revoked-URI failures asynchronously.
                 // Fall back once to the bundled demo instead of leaving a blank player.
-                ui.showNotice("تعذر تشغيل الفيديو المختار، جاري تشغيل الفيديو التجريبي")
+                updateStatusNotice("تعذر تشغيل الفيديو المختار، جاري تشغيل الفيديو التجريبي")
                 playUri(demoUri())
             } else {
-                ui.showNotice("تعذر تشغيل الفيديو التجريبي. أعد فتح التطبيق أو اختر فيديو آخر")
+                updateStatusNotice("تعذر تشغيل الفيديو التجريبي. أعد فتح التطبيق أو اختر فيديو آخر")
             }
             true
         }
@@ -272,6 +284,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun updateStatusNotice(message: String?) {
+        currentStatusNotice = message
+        if (message == null && proximityNoticePending) {
+            proximityNoticePending = false
+            proximityNoticeUntilUptimeMs = android.os.SystemClock.uptimeMillis() + PROXIMITY_NOTICE_DURATION_MS
+            getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit()
+                .putBoolean(PROXIMITY_NOTICE_SHOWN_KEY, true).apply()
+            handler.removeCallbacks(clearProximityNotice)
+            handler.postDelayed(clearProximityNotice, PROXIMITY_NOTICE_DURATION_MS)
+        }
+        val oneTimeNotice = if (android.os.SystemClock.uptimeMillis() < proximityNoticeUntilUptimeMs)
+            PROXIMITY_ENABLED_NOTICE else null
+        ui.showNotice(message ?: oneTimeNotice)
+    }
 
     /**
      * The one place that writes the setting: the slider, the number field and the saved value can never drift
@@ -404,10 +431,10 @@ class MainActivity : AppCompatActivity() {
             if (!lastOff) video.start()
         } catch (e: Exception) {
             if (u != demoUri()) {
-                ui.showNotice("تعذر فتح الفيديو المختار، جاري تشغيل الفيديو التجريبي")
+                updateStatusNotice("تعذر فتح الفيديو المختار، جاري تشغيل الفيديو التجريبي")
                 playUri(demoUri())
             } else {
-                ui.showNotice("تعذر فتح الفيديو التجريبي على هذا الجهاز")
+                updateStatusNotice("تعذر فتح الفيديو التجريبي على هذا الجهاز")
             }
         }
     }
@@ -428,7 +455,7 @@ class MainActivity : AppCompatActivity() {
             startCamera()
         } else {
             launchSafetyPending = false
-            ui.showNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
+            updateStatusNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
         }
     }
 
@@ -443,7 +470,7 @@ class MainActivity : AppCompatActivity() {
                 val provider = future.get()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-            } catch (e: Exception) { dismissArtwork(); ui.showNotice("الكاميرا الأمامية مش شغالة") }
+            } catch (e: Exception) { dismissArtwork(); updateStatusNotice("الكاميرا الأمامية مش شغالة") }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -584,7 +611,7 @@ class MainActivity : AppCompatActivity() {
             appSoundSettings.isEnabled(AppAlertSound.PROXIMITY)
         val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
         val robotStartsNow = proximityCadence.shouldPlay(proximityActive, now, player?.isBusy == true)
-        if (robotStartsNow && player?.playProximityAlert() != true) proximityCadence.reset()
+        if (robotStartsNow && player?.playProximityAlert(interrupt = true) != true) proximityCadence.reset()
         if (!proximityActive) player?.stopProximityAlert()
 
         val counts = player?.counts() ?: emptyMap()
@@ -610,7 +637,7 @@ class MainActivity : AppCompatActivity() {
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight,
             danger = dangerScreen), animate = !(interruptsArtwork && wasCovering))
-        ui.showNotice(when {
+        updateStatusNotice(when {
             blind == BlindState.COVERED -> "الكاميرا متغطية. الحماية متوقفة."
             blind == BlindState.NO_PERMISSION -> "إذن الكاميرا متوقف. التطبيق مش شايف."
             mode == Mode.CHILD_ONLY && classifierError != null -> "موديل العمر مش شغال، بيتعامل مع الكل"
@@ -622,6 +649,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Normalized to the existing 0.50 raw screen cutoff: robot voice at 70%, danger screen at 100%. */
         const val PROXIMITY_WARNING_THRESHOLD = 0.70f
+        const val PROXIMITY_ENABLED_NOTICE = "إنذار القرب اتفعّل، تقدر تقفله من الإعدادات"
+        private const val PROXIMITY_NOTICE_SHOWN_KEY = "proximity_alert_notice_shown"
+        private const val PROXIMITY_NOTICE_DURATION_MS = 5_000L
     }
 
     override fun onResume() {

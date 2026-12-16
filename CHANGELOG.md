@@ -4,6 +4,12 @@
 - The app now wears the shield from the brand artwork: adaptive launcher icon (background, foreground and a monochrome layer for themed icons), matching legacy icons for launchers that ignore adaptive icons, and the shield as the system splash icon.
 - The loading artwork is unchanged: the wordmark, the shine and the star are as approved.
 
+## 0.4.15 (versionCode 21)
+- The proximity alert and its robot voice are enabled by default; users can turn them off in settings. The proximity sound-group switch also defaults on.
+- A one-time first-launch notice says the proximity alert is on and points to settings.
+- At the 70% voice threshold, the robot warning interrupts the clip already playing. The interrupted warning does not resume afterward.
+- README updated to describe the new default and interrupt behavior.
+
 ## 0.4.14 (versionCode 20)
 - The sensitivity box beside the slider now looks like a field: wider, brighter, with a visible edge, and «اكتب الرقم هنا» under it, so it is clear the number can be typed and not only slid. Same setting, same range 0.60 to 1.60, same saved value.
 - Optional proximity warning: the bundled robotic voice asks the child to move back at 70% of the existing screen-off threshold; the vector eye and «خطر» screen appears if the child moves closer. Both thresholds use the existing sensitivity control.

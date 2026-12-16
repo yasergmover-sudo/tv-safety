@@ -6,9 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProximityAlertTest {
-    @Test fun newFeatureDefaultsOffButBothModeIsReady() {
+    @Test fun proximityAlertDefaultsOnAndBothModeIsReady() {
         val settings = ProximityAlertSettings()
-        assertFalse(settings.enabled)
+        assertTrue(settings.enabled)
         assertEquals(ProximityAlertMode.BOTH, settings.mode)
         assertTrue(settings.mode.playsVoice)
         assertTrue(settings.mode.showsDangerScreen)
@@ -31,9 +31,9 @@ class ProximityAlertTest {
         assertEquals(ProximityAlertMode.BOTH, ProximityAlertMode.fromPreference(null))
     }
 
-    @Test fun cadenceWaitsBetweenClipsAndNeverRestartsWhileBusy() {
+    @Test fun firstAlertInterruptsBusyPlayerThenRepeatsOnlyAfterIntervalAndIdle() {
         val cadence = AlertCadence()
-        assertTrue(cadence.shouldPlay(active = true, nowMs = 0L, playerBusy = false))
+        assertTrue(cadence.shouldPlay(active = true, nowMs = 0L, playerBusy = true))
         assertFalse(cadence.shouldPlay(active = true, nowMs = 1_800L, playerBusy = true))
         assertFalse(cadence.shouldPlay(active = true, nowMs = 4_999L, playerBusy = false))
         assertTrue(cadence.shouldPlay(active = true, nowMs = 5_000L, playerBusy = false))

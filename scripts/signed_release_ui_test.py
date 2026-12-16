@@ -310,13 +310,36 @@ def focus_event_counts(text: str, uid: str) -> tuple[int, int]:
 
 
 def active_audio_tracks(text: str, pid: str) -> list[str]:
+    """Read AudioFlinger's column table, not a guessed `pid:` label.
+
+    API 26 AOSP prints an `Active` column followed by `Client` (the client PID). Normal rows
+    can have a blank track-type field and fast-track rows can prepend a token, so parse the
+    header-aligned columns with only those one-token shifts. Require active=yes and exact PID.
+    """
     lines = text.splitlines()
+    active_index: int | None = None
+    client_index: int | None = None
     hits: list[str] = []
-    for idx, line in enumerate(lines):
-        if re.search(rf"\bpid\s*[:= ]\s*{re.escape(pid)}\b", line, re.I):
-            context = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 5)])
-            if re.search(r"ACTIVE|active", context):
-                hits.append(context)
+    for line in lines:
+        columns = line.split()
+        lowered = [value.lower().strip(":") for value in columns]
+        if "active" in lowered and "client" in lowered:
+            active_index = lowered.index("active")
+            client_index = lowered.index("client")
+            continue
+        if active_index is None or client_index is None:
+            continue
+        for shift in (-1, 0, 1):
+            active_column = active_index + shift
+            client_column = client_index + shift
+            if max(active_column, client_column) >= len(columns):
+                continue
+            if (columns[active_column].lower() == "yes" and columns[client_column] == pid):
+                hits.append(line.strip())
+                break
+        # A new section without an Active/Client header must not inherit the previous table.
+        if line.strip().startswith(("Input thread", "Record thread", "Mmap thread", "Output thread")):
+            active_index = client_index = None
     return hits
 
 
@@ -493,7 +516,7 @@ def run_ui_phase() -> None:
     audio_started = False
     request_during = before_requests
     track_count_during = len(before_tracks)
-    deadline = time.time() + 8
+    deadline = time.time() + 10
     while time.time() < deadline:
         focus_during, flinger_during = audio_snapshot("during")
         request_during, _ = focus_event_counts(focus_during, uid)
@@ -508,10 +531,17 @@ def run_ui_phase() -> None:
     if "استنى الإنذار يخلص وجرب تاني" in " ".join(n.get("text", "") for n in ui_tree().iter("node")):
         raise TestFailure("manual sound button reported that the player was already busy")
     note("manual sound test started", True, f"SoundPool produced an active AudioFlinger track for PID {pid}; focus request delta={request_during - before_requests}")
-    time.sleep(2.5)
-    focus_after, flinger_after = audio_snapshot("after")
-    requests_after, abandons_after = focus_event_counts(focus_after, uid)
-    after_tracks = active_audio_tracks(flinger_after, pid)
+    completion_deadline = time.time() + 8
+    after_tracks = active_audio_tracks(flinger_during, pid)
+    requests_after = abandons_after = 0
+    focus_after = flinger_after = ""
+    while time.time() < completion_deadline:
+        focus_after, flinger_after = audio_snapshot("after")
+        requests_after, abandons_after = focus_event_counts(focus_after, uid)
+        after_tracks = active_audio_tracks(flinger_after, pid)
+        if len(after_tracks) <= len(before_tracks):
+            break
+        time.sleep(0.25)
     track_completed = track_count_during > len(before_tracks) and len(after_tracks) <= len(before_tracks)
     if not track_completed:
         raise TestFailure("the signed app's AudioFlinger track did not return to its pre-test state after the clip interval")

@@ -1,5 +1,10 @@
 # سجل التغييرات
 
+## 0.4.16 (versionCode 22)
+- الفحص تلقائي عند فتح التطبيق أو الرجوع له، ويتكرر كل ١٠ دقايق وهو مفتوح. مفيش فحص دوري في الخلفية.
+- سطر «افحص التحديثات دلوقتي» جنب الجرس في أول الإعدادات. الضغطة تبدأ الفحص فوراً وتعرض النتيجة.
+- التنزيل لا يبدأ إلا بعد مطابقة بصمة التوقيع، والفحص لا يعيد تنزيل ملف جاهز أو يكرر تنزيل شغّال. التنزيل الناقص يكمل في المحاولة التالية.
+
 ## 0.4.13 (versionCode 18)
 - The app now wears the shield from the brand artwork: adaptive launcher icon (background, foreground and a monochrome layer for themed icons), matching legacy icons for launchers that ignore adaptive icons, and the shield as the system splash icon.
 - The loading artwork is unchanged: the wordmark, the shine and the star are as approved.

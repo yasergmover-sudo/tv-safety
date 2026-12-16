@@ -27,6 +27,7 @@ import com.google.mlkit.vision.face.FaceDetectorOptions
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /**
  * Plays a video full screen like a TV. The front camera is analysed ON THE DEVICE ONLY:
@@ -52,10 +53,26 @@ class MainActivity : AppCompatActivity() {
     }
     private val tracker = ScoreTracker()
     // Updates run on their own thread so they can never delay the camera analysis thread or the UI.
-    private val netExecutor = Executors.newSingleThreadExecutor()
+    private val checkExecutor = Executors.newSingleThreadExecutor()
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
+    private val releaseFetcher = ReleaseFetcher()
+    private var verifiedRelease: UpdateInfo? = null // check worker only
     private var pendingUpdate: UpdateInfo? = null
+    private var rejectedUpdate: UpdateInfo? = null
     private var downloadedApk: java.io.File? = null
-    private var checking = false
+    private var downloading = false
+    private var downloadStatus = ""
+    private var foreground = false
+    private var checkRequest: Future<*>? = null
+    private var checkGeneration = 0L
+    private var manualCheck = false
+    private val updatePoll = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            checkForUpdate(manual = false)
+            handler.postDelayed(this, UPDATE_POLL_INTERVAL_MS)
+        }
+    }
     private var classifier: AgeClassifier? = null
     private var classifierError: String? = null
     private val slowGuard = SlowGuard()
@@ -189,7 +206,7 @@ class MainActivity : AppCompatActivity() {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "video/*" }, 7)
         }
         ui.onTapBackground { pokeControls() }
-        ui.onCheck { checkForUpdate(manual = true) }
+        ui.onCheck { pokeControls(30000); checkForUpdate(manual = true) }
         ui.onUpdateLater { ui.hideUpdate() }
         ui.onUpdateInstall { startUpdateInstall() }
         ui.seek.progress = ProximityController.progressFromSensitivity(controller.sensitivity)
@@ -266,7 +283,6 @@ class MainActivity : AppCompatActivity() {
             // No artwork is shown behind the permission prompt. Never leave the launch fast-path latched.
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 1)
         }
-        checkForUpdate(manual = false)
     }
 
     private fun dismissArtwork() {
@@ -329,42 +345,85 @@ class MainActivity : AppCompatActivity() {
         return classifier
     }
 
-    private fun localVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+    private sealed interface CheckResult {
+        data object Failed : CheckResult
+        data object Current : CheckResult
+        data class Incompatible(val info: UpdateInfo) : CheckResult
+        data class Available(val info: UpdateInfo) : CheckResult
+    }
 
-    /** One attempt, off the main thread. Offline or any error: silent for the automatic check, a short note for the manual one. Never retries. */
+    /** Manual taps get immediate feedback and join an already-running check rather than duplicating it. */
     private fun checkForUpdate(manual: Boolean) {
-        val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (checking) return
-        if (!manual && !UpdateLogic.shouldAutoCheck(prefs.getLong("last_check", 0L), now)) return
-        checking = true
-        if (manual) ui.setCheckStatus("بيدوّر…")
-        netExecutor.execute {
-            val info = Updater.fetchLatest()
-            // Newer means a higher versionCode, the number Android itself compares.
-            val newer = info != null && (UpdateLogic.newerCode(info.versionCode, installedVersionCode()) ||
-                UpdateLogic.isNewer(info.version, localVersion()))
-            // Check the published signer first, so an APK that could never install is never downloaded.
-            var signerMismatch = false
-            if (info != null && newer) {
-                val published = Updater.fetchSignerSha256(info)
-                val mine = Updater.installedSignerSha256(this)
-                signerMismatch = published != null && mine != null && published != mine
-            }
+        if (!foreground) return
+        if (manual) {
+            manualCheck = true
+            ui.setCheckStatus(CheckStatus.CHECKING)
+        }
+        if (checkRequest != null) return
+        val generation = ++checkGeneration
+        checkRequest = checkExecutor.submit {
+            if (Thread.currentThread().isInterrupted) return@submit
+            val result = try { getUpdateCheckResult() } catch (_: Exception) { CheckResult.Failed }
             runOnUiThread {
-                checking = false
-                if (isFinishing) return@runOnUiThread
-                if (info == null) { if (manual) ui.setCheckStatus("مفيش اتصال أو مقدرتش أتأكد"); return@runOnUiThread }
-                prefs.edit().putLong("last_check", now).apply()
-                if (!newer) { if (manual) ui.setCheckStatus("أنت على آخر نسخة (${localVersion()})"); return@runOnUiThread }
-                pendingUpdate = info; downloadedApk = null
-                ui.setCheckStatus("")
-                if (signerMismatch) {
-                    ui.showUpdate(info.version, info.notes, "التحديث ده موقّع بمفتاح مختلف، مش هينفع يتثبت فوق النسخة الحالية", false)
-                    return@runOnUiThread
+                if (generation != checkGeneration || !foreground || isFinishing || isDestroyed) return@runOnUiThread
+                checkRequest = null
+                val showFeedback = manualCheck
+                manualCheck = false
+                applyUpdateCheckResult(result, showFeedback)
+            }
+        }
+    }
+
+    private fun getUpdateCheckResult(): CheckResult {
+        val info = releaseFetcher.fetch(Build.SUPPORTED_ABIS.toList()) ?: return CheckResult.Failed
+        // The label is not a substitute for Android's versionCode, even if the tag looks newer.
+        if (info.versionCode == null) return CheckResult.Failed
+        if (!UpdateLogic.offerNewer(info, installedVersionCode())) return CheckResult.Current
+        if (info == verifiedRelease) return CheckResult.Available(info)
+        if (Thread.currentThread().isInterrupted) return CheckResult.Failed
+        val published = Updater.fetchSignerSha256(info)
+        return when (UpdateLogic.signerVerdict(published, Updater.installedSignerSha256(this))) {
+            SignerVerdict.MATCH -> {
+                verifiedRelease = info
+                CheckResult.Available(info)
+            }
+            SignerVerdict.MISMATCH -> CheckResult.Incompatible(info)
+            SignerVerdict.UNAVAILABLE -> CheckResult.Failed
+        }
+    }
+
+    private fun applyUpdateCheckResult(result: CheckResult, manual: Boolean) {
+        when (result) {
+            CheckResult.Failed -> if (manual) ui.setCheckStatus(CheckStatus.FAILED)
+            CheckResult.Current -> {
+                pendingUpdate = null; rejectedUpdate = null; downloadedApk = null; downloadStatus = ""
+                ui.hideUpdate()
+                ui.setCheckStatus(CheckStatus.CURRENT)
+            }
+            is CheckResult.Incompatible -> {
+                val show = manual || rejectedUpdate != result.info
+                rejectedUpdate = result.info
+                pendingUpdate = null; downloadedApk = null; downloadStatus = ""
+                ui.setCheckStatus(CheckStatus.INCOMPATIBLE)
+                if (show) ui.showUpdate(result.info.version, result.info.notes,
+                    "التحديث ده موقّع بمفتاح مختلف، مش هينفع يتثبت فوق النسخة الحالية", false)
+            }
+            is CheckResult.Available -> {
+                val info = result.info
+                val changed = pendingUpdate != info
+                rejectedUpdate = null
+                ui.setCheckStatus(CheckStatus.FOUND)
+                if (changed) {
+                    pendingUpdate = info
+                    downloadedApk = null
+                    downloadStatus = ""
                 }
-                ui.showUpdate(info.version, info.notes, "", true)
-                downloadInBackground(info)
+                if (downloadedApk != null && Updater.canInstall(this)) {
+                    showDownloadStatus("جاهز. اضغط تثبيت", true)
+                }
+                if (manual || changed) ui.showUpdate(info.version, info.notes, downloadStatus, downloadedApk != null)
+                // Failed downloads resume on the next check. A ready or active download isn't restarted.
+                if (downloadedApk == null && !downloading) downloadInBackground(info)
             }
         }
     }
@@ -374,26 +433,43 @@ class MainActivity : AppCompatActivity() {
         return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
     }
 
-    /** Downloads in the background and keeps the card honest: a percentage, then ready, or a clear failure. */
+    private fun showDownloadStatus(status: String, ready: Boolean) {
+        downloadStatus = status
+        ui.setUpdateStatus(status, ready)
+    }
+
+    /** File transfer uses its own worker so a manual check is never queued behind the APK. */
     private fun downloadInBackground(info: UpdateInfo, installAfter: Boolean = false) {
         val ready = downloadedApk
         if (ready != null) { if (installAfter) launchInstaller(ready); return }
-        ui.setUpdateStatus("بينزّل… 0%", false)
-        netExecutor.execute {
+        if (downloading || !foreground) return
+        downloading = true
+        showDownloadStatus("بينزّل… 0%", false)
+        downloadExecutor.execute {
             var lastShown = -10
             val f = Updater.download(this, info) { p ->
                 if (p - lastShown >= 5 || p == 100) {
                     lastShown = p
-                    runOnUiThread { if (!isFinishing) ui.setUpdateStatus("بينزّل… $p%", false) }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && pendingUpdate == info) showDownloadStatus("بينزّل… $p%", false)
+                    }
                 }
             }
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                if (f == null) { ui.setUpdateStatus("مقدرتش أنزّل التحديث. جرّب تاني بعد شوية", false); return@runOnUiThread }
+                downloading = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (pendingUpdate != info) {
+                    pendingUpdate?.let { if (foreground) downloadInBackground(it) }
+                    return@runOnUiThread
+                }
+                if (f == null) {
+                    showDownloadStatus("مقدرتش أنزّل التحديث. جرّب الفحص تاني", false)
+                    return@runOnUiThread
+                }
                 downloadedApk = f
                 val ok = Updater.canInstall(this)
-                ui.setUpdateStatus(if (ok) "جاهز. اضغط تثبيت" else "التثبيت من التطبيق مقفول — اضغط تثبيت وأنا أفتحلك الإعداد", ok)
-                if (installAfter && ok) launchInstaller(f)
+                showDownloadStatus(if (ok) "جاهز. اضغط تثبيت" else "اضغط تثبيت عشان تفتح إعداد السماح بالتثبيت", true)
+                if (installAfter && ok && foreground) launchInstaller(f)
             }
         }
     }
@@ -652,10 +728,13 @@ class MainActivity : AppCompatActivity() {
         const val PROXIMITY_ENABLED_NOTICE = "إنذار القرب اتفعّل، تقدر تقفله من الإعدادات"
         private const val PROXIMITY_NOTICE_SHOWN_KEY = "proximity_alert_notice_shown"
         private const val PROXIMITY_NOTICE_DURATION_MS = 5_000L
+        internal const val UPDATE_POLL_INTERVAL_MS = 10 * 60_000L
     }
 
     override fun onResume() {
         super.onResume()
+        foreground = true
+        updatePoll.run()
         // The permission can be taken away while the app is in the background.
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted != hasCamPerm) {
@@ -665,5 +744,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() { handler.removeCallbacksAndMessages(null); player?.release(); super.onDestroy(); executor.shutdown(); netExecutor.shutdown(); detector.close(); try { classifier?.close() } catch (_: Throwable) {} }
+    override fun onPause() {
+        foreground = false
+        handler.removeCallbacks(updatePoll)
+        // Discard results from this foreground session and don't start its second (signer) request after pause.
+        checkGeneration++
+        checkRequest?.cancel(true)
+        checkRequest = null
+        if (manualCheck) ui.setCheckStatus(CheckStatus.IDLE)
+        manualCheck = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null); player?.release(); super.onDestroy()
+        executor.shutdown(); checkExecutor.shutdownNow(); downloadExecutor.shutdown()
+        detector.close(); try { classifier?.close() } catch (_: Throwable) {}
+    }
 }

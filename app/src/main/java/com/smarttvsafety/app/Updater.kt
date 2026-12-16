@@ -21,7 +21,7 @@ data class UpdateInfo(
     val apkUrl: String,
     val size: Long,
     val sha256: String,
-    /** versionCode from the release body, when the release states it. The real comparison happens on the APK. */
+    /** versionCode from the release body. The downloaded APK is checked independently. */
     val versionCode: Int? = null,
     /** The release's own SIGNER-SHA256.txt asset, checked before any download. */
     val signerUrl: String? = null,
@@ -48,9 +48,14 @@ object UpdateLogic {
     /** Compare by versionCode, which is what Android actually uses to decide an update is newer. */
     fun newerCode(remote: Int?, localCode: Long): Boolean = remote != null && remote.toLong() > localCode
 
-    /** Auto-check once a day: true on first run or when the last check is old enough. */
-    fun shouldAutoCheck(lastCheckMs: Long, nowMs: Long, everyMs: Long = 24 * 3600_000L): Boolean =
-        lastCheckMs <= 0L || nowMs - lastCheckMs >= everyMs
+    /** A release's version name is for display only. A missing or malformed code cannot establish an upgrade. */
+    fun offerNewer(info: UpdateInfo, installedCode: Long): Boolean = newerCode(info.versionCode, installedCode)
+
+    fun signerVerdict(published: String?, installed: String?): SignerVerdict = when {
+        published == null || installed == null -> SignerVerdict.UNAVAILABLE
+        published != installed -> SignerVerdict.MISMATCH
+        else -> SignerVerdict.MATCH
+    }
 
     /** The 64 hex digits from a SIGNER-SHA256.txt asset, or null when the file is not that. */
     fun parseSignerDigest(text: String?): String? =
@@ -118,23 +123,41 @@ object UpdateLogic {
     }
 }
 
-/** Network part. Every call is blocking and must be run off the main thread, on its own executor (never the camera one). */
-object Updater {
-    // Public, unauthenticated GitHub API. Sends no cookies, no token, no device/user/install id, and no app version.
-    const val LATEST_URL = "https://api.github.com/repos/yasergmover-sudo/tv-safety/releases/latest"
+enum class SignerVerdict { MATCH, MISMATCH, UNAVAILABLE }
 
-    /** Returns the release info, or null for ANY failure (offline, timeout, rate limit, bad JSON). One try, no retry. */
-    fun fetchLatest(): UpdateInfo? = try {
-        val c = URL(LATEST_URL).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
-        c.setRequestProperty("Accept", "application/vnd.github+json")
-        c.setRequestProperty("User-Agent", "tv-safety-update-check")
+/** Keeps an ETag only together with the usable release it describes. Confine to the check worker. */
+internal class ReleaseFetcher(
+    private val openConnection: () -> HttpURLConnection = {
+        URL(Updater.LATEST_URL).openConnection() as HttpURLConnection
+    },
+) {
+    private var cached: Pair<String, UpdateInfo>? = null
+
+    fun fetch(supportedAbis: List<String>): UpdateInfo? = try {
+        val c = openConnection()
         try {
-            if (c.responseCode == 200) {
-                UpdateLogic.parseRelease(c.inputStream.bufferedReader().readText(), Build.SUPPORTED_ABIS.toList())
-            } else null
+            c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
+            c.setRequestProperty("Accept", "application/vnd.github+json")
+            c.setRequestProperty("User-Agent", "tv-safety-update-check")
+            cached?.let { c.setRequestProperty("If-None-Match", it.first) }
+            when (c.responseCode) {
+                HttpURLConnection.HTTP_OK -> {
+                    val info = UpdateLogic.parseRelease(c.inputStream.bufferedReader().use { it.readText() }, supportedAbis)
+                    val etag = c.getHeaderField("ETag")
+                    cached = if (info != null && !etag.isNullOrBlank()) etag to info else null
+                    info
+                }
+                HttpURLConnection.HTTP_NOT_MODIFIED -> cached?.second
+                else -> null
+            }
         } finally { c.disconnect() }
-    } catch (_: Throwable) { null }
+    } catch (_: Exception) { null }
+}
+
+/** Network part. Every call blocks; use a worker, never the camera or UI thread. */
+object Updater {
+    // Public, unauthenticated GitHub API. Sends no cookies, token, device/user/install id or app version.
+    const val LATEST_URL = "https://api.github.com/repos/yasergmover-sudo/tv-safety/releases/latest"
 
     /**
      * The certificate digest of the installed app. Compared with the release's SIGNER-SHA256.txt
@@ -167,47 +190,60 @@ object Updater {
     fun unknownSourcesIntent(ctx: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
 
-    /** Downloads to the app's private cache and checks size, sha256 (when GitHub gives it), package name and that it is newer. Returns the file or null. */
+    /** Resume only the exact asset, and hand off only a fully verified upgrade. */
+    @Synchronized
     fun download(ctx: Context, info: UpdateInfo, onProgress: (Int) -> Unit): File? {
         return try {
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val part = File(dir, "update.apk.part")
-        val out = File(dir, "update.apk")
-        // Another release, another file: start clean instead of appending to the wrong bytes.
-        if (out.exists() && out.length() == info.size) out.delete()
-        if (part.exists() && part.length() >= info.size) part.delete()
-        var have = if (part.exists()) part.length() else 0L
-        val c = URL(info.apkUrl).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000; c.readTimeout = 30000
-        if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-")
-        val code = c.responseCode
-        if (have > 0 && code != 206) {           // server ignored the range: start over
-            part.delete(); have = 0L
-            c.disconnect()
-            return download(ctx, info, onProgress)
-        }
-        if (code != 200 && code != 206) { c.disconnect(); return null }
-        var total = have
-        c.inputStream.use { ins -> java.io.FileOutputStream(part, have > 0).use { os ->
-            val buf = ByteArray(64 * 1024); var last = -1
-            while (true) {
-                val n = ins.read(buf); if (n < 0) break
-                os.write(buf, 0, n); total += n
-                if (info.size > 0) { val p = (total * 100 / info.size).toInt(); if (p != last) { last = p; onProgress(p) } }
+            val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+            val part = File(dir, "${info.sha256}.apk.part")
+            val out = File(dir, "${info.sha256}.apk")
+            if (out.isFile && out.length() == info.size && sha256(out) == info.sha256 && isValidUpgrade(ctx, out)) return out
+            if (out.exists()) out.delete()
+            if (part.exists() && part.length() > info.size) part.delete()
+            val have = if (part.exists()) part.length() else 0L
+            if (have < info.size) {
+                val c = URL(info.apkUrl).openConnection() as HttpURLConnection
+                c.connectTimeout = 15000; c.readTimeout = 30000
+                if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
+                try {
+                    val code = c.responseCode
+                    val append = have > 0 && code == HttpURLConnection.HTTP_PARTIAL
+                    if (code != HttpURLConnection.HTTP_OK && !append) {
+                        // An unsatisfiable range cannot resume. The next check can start clean.
+                        if (have > 0 && code == 416) part.delete()
+                        return null
+                    }
+                    // A 200 response to a Range request is the full asset. Overwrite rather than append.
+                    var total = if (append) have else 0L
+                    c.inputStream.use { ins -> part.outputStreamForUpdate(append).use { os ->
+                        val buf = ByteArray(64 * 1024); var last = -1
+                        while (true) {
+                            val n = ins.read(buf); if (n < 0) break
+                            total += n
+                            if (total > info.size) { part.delete(); return null }
+                            os.write(buf, 0, n)
+                            val p = (total * 100 / info.size).toInt()
+                            if (p != last) { last = p; onProgress(p) }
+                        }
+                    } }
+                } finally { c.disconnect() }
             }
-        } }
-        c.disconnect()
-        if (total != info.size) return null            // partial: keep the .part file for the next attempt
+            if (part.length() != info.size) return null // keep short files for the next attempt
+            if (sha256(part) != info.sha256) { part.delete(); return null }
+            if (!part.renameTo(out)) return null
+            if (isValidUpgrade(ctx, out)) out else { out.delete(); null }
+        } catch (_: Exception) { null }
+    }
+
+    private fun File.outputStreamForUpdate(append: Boolean) = java.io.FileOutputStream(this, append)
+
+    private fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
-        part.inputStream().use { ins ->
+        file.inputStream().use { ins ->
             val buf = ByteArray(64 * 1024)
             while (true) { val n = ins.read(buf); if (n < 0) break; md.update(buf, 0, n) }
         }
-        val hex = md.digest().joinToString("") { "%02x".format(it) }
-        if (hex != info.sha256) { part.delete(); return null }
-        if (!part.renameTo(out)) { part.delete(); return null }
-        if (isValidUpgrade(ctx, out)) out else { out.delete(); null }
-    } catch (_: Throwable) { null }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     @Suppress("DEPRECATION")

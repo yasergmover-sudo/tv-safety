@@ -3,8 +3,12 @@ package com.smarttvsafety.app
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.widget.TextView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -38,6 +42,40 @@ class ScreenshotTest {
     }
     @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
     @Test fun menu() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0f, false, 58, true, "طفل (87%)", 0.4f), menu = true))
+
+    @Test fun updateCheckInSettings() {
+        val ctx = paparazzi.context
+        val fakeVideo = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
+            )
+        }
+        val s = ScreenUi(ctx, fakeVideo)
+        s.setMode(Mode.ALL); s.render(UiState(), animate = false)
+        s.onSettingsToggle()
+        s.setCheckStatus(CheckStatus.CHECKING)
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun manualCheckRowInvokesCallbackAndRendersAllStatesWithoutVibration() {
+        val ctx = paparazzi.context
+        val s = ScreenUi(ctx, View(ctx))
+        s.onSettingsToggle()
+        val row = s.root.findViewWithTag<View>("update-check-button")
+        val status = s.root.findViewWithTag<TextView>("update-check-status")
+        var clicks = 0
+        s.onCheck { clicks++ }
+        assertTrue(row.isFocusable)
+        assertTrue(row.performClick())
+        assertEquals(1, clicks)
+        assertFalse(row.isHapticFeedbackEnabled)
+        for (state in CheckStatus.values()) {
+            s.setCheckStatus(state)
+            assertEquals(state.label, status.text.toString())
+            assertEquals(if (state == CheckStatus.IDLE) View.GONE else View.VISIBLE, status.visibility)
+        }
+    }
 
     @Test fun settingsWithVoiceStyle() {
         val ctx = paparazzi.context

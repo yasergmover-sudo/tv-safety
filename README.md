@@ -8,11 +8,10 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.15 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.16 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
-> **Experimental. Not tested on a physical device.** Nobody has run this on real hardware yet, so treat it as a
-> prototype to try, not a finished product. Distance and age are estimates, and it is not a safety guarantee.
+> **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
 
 <p align="center">
   <img src="docs/brand/icon.png" alt="Smart TV icon" width="120">
@@ -40,12 +39,22 @@ Android 8.0+ · front camera · landscape tablet or phone
   and shows it on screen, instead of looking like it is protecting a screen it cannot see.
 - **Low-light warning.** In a dark room where the camera cannot see, a small amber chip says the protection
   may not be working.
-- **Updates that arrive by themselves.** The app checks once a day, compares version codes, checks the
-  release signer before downloading, downloads in the background, and then one tap opens Android's own
-  install prompt. No browser, no uninstalling.
+- **Updates that arrive by themselves.** Checks on open or return and every ten minutes while the app is open.
 - **Sensitivity** from 0.60 to 1.60, adjusted by slider or by typing a number. The number field and slider
   stay in sync and save the same value.
 - **A bar that folds away** behind a small arrow, so nobody changes the mode by accident while watching.
+
+## Checking for updates
+
+At the top of Settings, tap **افحص التحديثات دلوقتي** beside the bell. It checks right away and shows
+whether it's checking, you're up to date, an update was found, or the check failed. The app also checks
+when you open it or return to it, then every ten minutes while it's in the foreground. It doesn't poll
+in the background.
+
+The update needs a higher Android `versionCode`. The app checks that the release's published signing
+fingerprint matches the installed app before downloading; if it can't verify that match, it won't
+download. Later checks don't restart a ready or active download. A failed download can resume the
+same asset on the next check. The app still opens Android's own install prompt only when you tap Install.
 
 ## Screenshots
 

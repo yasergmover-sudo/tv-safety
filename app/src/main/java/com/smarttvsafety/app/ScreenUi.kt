@@ -86,6 +86,15 @@ class EyeMarkView(ctx: Context) : View(ctx) {
     }
 }
 
+enum class CheckStatus(val label: String) {
+    IDLE(""),
+    CHECKING("بيدوّر على تحديث…"),
+    CURRENT("مفيش تحديث جديد"),
+    FOUND("فيه تحديث جديد"),
+    FAILED("مقدرناش نفحص. جرّب تاني"),
+    INCOMPATIBLE("التحديث مش متوافق مع النسخة دي"),
+}
+
 /** All views, built in code (RTL Arabic, dark). Video is passed in so tests can use a placeholder. */
 class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     companion object {
@@ -346,8 +355,45 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_VERTICAL })
         addView(tv(title, 18f, TEXT), LinearLayout.LayoutParams(0, -1, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
     }
-    private val btnCheck = pill("دوّر على تحديث")
-    private val checkStatus = tv("", 17f, MUTED)
+    private val checkStatus = tv("", 16f, MUTED).apply {
+        tag = "update-check-status"
+        gravity = Gravity.RIGHT
+        visibility = View.GONE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val checkBell = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_update_bell)
+        setColorFilter(TEAL)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val btnCheck = LinearLayout(ctx).apply {
+        // Keep the bell right beside the Arabic label even in an Android LTR locale.
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+        gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+        tag = "update-check-button"
+        minimumHeight = dp(48)
+        val horizontalPadding = dp(if (short) 18 else 24)
+        val verticalPadding = dp(if (short) 6 else 14)
+        setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), round(0x405EEAD4, 26, TEAL, 2))
+            addState(intArrayOf(android.R.attr.state_focused), round(0x285EEAD4, 26, TEAL, 2))
+            addState(intArrayOf(), round(0x1AFFFFFF, 26, STROKE))
+        }
+        addView(tv("افحص التحديثات دلوقتي", if (short) 18f else 19f, TEXT, true).apply {
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(-2, -2))
+        addView(checkBell, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(10) })
+        isFocusable = true
+        isHapticFeedbackEnabled = false
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = Button::class.java.name
+            }
+        }
+    }
+    private fun divider() = View(ctx).apply { setBackgroundColor(STROKE) }
     private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
         setPadding(dp(if (short) 18 else 24), dp(if (short) 6 else 14), dp(if (short) 18 else 24), dp(if (short) 6 else 14))
@@ -358,27 +404,28 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         setPadding(dp(if (short) 20 else 24), dp(if (short) 10 else 20), dp(if (short) 20 else 24), dp(if (short) 12 else 22))
         val sectionGap = dp(if (short) 10 else 14)
         fun heading(text: String) = tv(text, 20f, TEXT, true)
-        addView(heading("إنذار القرب"))
+        addView(btnCheck, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT })
+        addView(checkStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); rightMargin = dp(12) })
+        addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(8) })
+        addView(heading("إنذار القرب"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
         addView(proximitySwitchRow, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(8) })
         addView(alertModeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         addView(btnAlertTest, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
 
+        addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap })
         addView(heading("الحساسية"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
         addView(sensRowWrap, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         addView(tv("من 0.60 لـ 1.60 · يمين = يتقفل من بعيد أكتر", 17f, MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
+        addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap })
         addView(heading("أصوات التنبيهات"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
         addView(soundList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
-        addView(row(btnDemo, btnPick), LinearLayout.LayoutParams(-2, -2).apply { topMargin = sectionGap })
-        if (short) {
-            addView(row(styleRow, btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        } else {
-            addView(row(btnHide), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            addView(styleRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-            addView(row(btnCheck, checkStatus), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        for (item in listOf(btnDemo, btnPick, btnHide)) {
+            addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap })
+            addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
+        addView(styleRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
     private val panel = ScrollView(ctx).apply {
         isFillViewport = true
@@ -491,7 +538,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             ?.hideSoftInputFromWindow(sensField.windowToken, 0)
     }
     fun onCheck(cb: () -> Unit) = btnCheck.setOnClickListener { cb() }
-    fun setCheckStatus(t: String) { checkStatus.text = t }
+    fun setCheckStatus(status: CheckStatus) {
+        checkStatus.text = status.label
+        checkStatus.visibility = if (status == CheckStatus.IDLE) View.GONE else View.VISIBLE
+        checkBell.setColorFilter(if (status == CheckStatus.FAILED || status == CheckStatus.INCOMPATIBLE) AMBER else TEAL)
+    }
     fun showUpdate(version: String, notes: String, status: String = "", canInstall: Boolean = true) {
         updTitle.text = "في تحديث جديد: $version"; updNotes.text = notes; updStatus.text = status
         updBtnInstall.visibility = if (canInstall) View.VISIBLE else View.GONE

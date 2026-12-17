@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Black-box UI smoke test for the published, signed release selected by RELEASE_TAG.
+"""Verify the published signed release, then black-box test the signed PR candidate.
 
-The emulator is started twice from the same AVD. First with a neutral imagefile camera to exercise
-settings/audio/lifecycle without a close face, then with a pinned sample face image to drive the
-real ML Kit camera pipeline to the danger screen. Only Android's shell UI hierarchy is used to
-find controls; switch coordinates come from the live accessibility tree, not a screenshot guess.
+The production APK is installed and launched first, then removed. A disposable CI-signed build
+from the current PR is installed for settings/audio/lifecycle and camera-flow UI tests. The emulator
+is started twice from the same AVD: neutral imagefile camera first, pinned face image second.
+Only Android's shell UI hierarchy is used to find controls; switch coordinates come from the
+live accessibility tree, not a screenshot guess.
 """
 from __future__ import annotations
 

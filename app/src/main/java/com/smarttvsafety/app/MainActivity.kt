@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var downloadStatus = ""
     private var foreground = false
     private var checkRequest: Future<*>? = null
+    private var existingFileCheck: Future<*>? = null
     private var checkGeneration = 0L
     private var manualCheck = false
     private val updatePoll = object : Runnable {
@@ -621,14 +622,35 @@ class MainActivity : AppCompatActivity() {
     private fun downloadInBackground(info: UpdateInfo, installAfter: Boolean = false) {
         // Automatic updates off: nothing is fetched unless he asked for this download himself.
         if (!autoUpdateOn && !installRequested) return
-        val ready = downloadedApk ?: Updater.existingFile(this, info)
-        if (ready != null) {
-            downloadedApk = ready
+        downloadedApk?.takeIf { it.isFile }?.let { ready ->
             if (installAfter) launchInstaller(ready)
             return
         }
-        if (!foreground) return
-        startDownloadService(info)
+        if (!foreground || existingFileCheck?.isDone == false) return
+        // SHA-256 and APK signer inspection can read a 140 MB file; never do that on the UI thread.
+        existingFileCheck = try {
+            checkExecutor.submit {
+                val ready = Updater.existingFile(applicationContext, info)
+                runOnUiThread {
+                    existingFileCheck = null
+                    if (isDestroyed || !foreground) return@runOnUiThread
+                    if (ready != null) {
+                        downloadedApk = ready
+                        downloading = false
+                        if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(info.version))
+                        showDownloadStatus("جاهز. بنفتح التثبيت", true)
+                        if ((installAfter || installRequested || autoUpdateOn) && !installLaunched) {
+                            installLaunched = true
+                            launchInstaller(ready)
+                        }
+                    } else {
+                        startDownloadService(info)
+                    }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            null
+        }
     }
 
     private fun startDownloadService(info: UpdateInfo) {
@@ -655,7 +677,10 @@ class MainActivity : AppCompatActivity() {
             is DownloadUiState.Ready -> {
                 downloading = false
                 downloadPercent = 100
-                downloadedApk = pendingUpdate?.let { Updater.existingFile(this, it) }
+                // Ready is emitted only after the service has verified the digest and installed signer.
+                val info = pendingUpdate
+                val candidate = info?.let { java.io.File(java.io.File(cacheDir, "updates"), "${it.sha256}.apk") }
+                downloadedApk = candidate?.takeIf { it.isFile && it.length() == (info?.size ?: -1L) }
                 showDownloadStatus(if (downloadedApk != null) "جاهز. بنفتح التثبيت" else "التحديث نزل", downloadedApk != null)
                 if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(state.version))
                 // At 100% the installer opens by itself: no button press of his own. Android still
@@ -1122,7 +1147,7 @@ class MainActivity : AppCompatActivity() {
                 pendingUpdate?.let { info ->
                     progressOpen = true
                     ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
-                    downloadInBackground(info)
+                    downloadInBackground(info, installAfter = true)
                 }
             }
         }

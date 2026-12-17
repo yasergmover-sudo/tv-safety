@@ -23,6 +23,16 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
+/** Shared breakpoint policy; kept pure so the design threshold is unit-testable. */
+internal object ScreenLayoutPolicy {
+    fun isLargeLandscape(widthPixels: Int, heightPixels: Int, density: Float): Boolean {
+        if (!density.isFinite() || density <= 0f) return false
+        val widthDp = widthPixels / density
+        val heightDp = heightPixels / density
+        return widthPixels > heightPixels && widthDp > 900f && heightDp >= 520f
+    }
+}
+
 /** What the screen should show. Pure data so the UI can be rendered in tests. */
 data class UiState(
     val dim: Float = 0f,          // 0..1 black overlay
@@ -184,8 +194,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
      * Large landscape tablets and TV displays are usually viewed farther away. Give their settings
      * panel more room and slightly larger type without changing the phone or compact-tablet layout.
      */
-    private val largeLandscape = ctx.resources.displayMetrics.widthPixels > ctx.resources.displayMetrics.heightPixels &&
-        widthDp >= 1400f && heightDp >= 520f
+    private val largeLandscape = ScreenLayoutPolicy.isLargeLandscape(
+        ctx.resources.displayMetrics.widthPixels,
+        ctx.resources.displayMetrics.heightPixels,
+        ctx.resources.displayMetrics.density,
+    )
 
     /** A phone held sideways is short: the dock has to leave most of the height to the video. */
     private val short = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density < 520f

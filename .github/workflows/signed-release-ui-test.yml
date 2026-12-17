@@ -1,4 +1,4 @@
-name: Signed latest stable release UI test
+name: Signed release integrity and PR candidate UI test
 
 on:
   workflow_dispatch:
@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           printf 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" "emulator" "build-tools;34.0.0" "system-images;android-26;default;x86_64"
+            "platform-tools" "platforms;android-34" "emulator" "build-tools;34.0.0" "system-images;android-26;default;x86_64"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           test -x "$ANDROID_HOME/platform-tools/adb"
           test -x "$ANDROID_HOME/emulator/emulator"

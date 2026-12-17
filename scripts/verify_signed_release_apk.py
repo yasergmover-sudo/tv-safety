@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the official signed v0.4.14 x86_64 release APK before emulator install."""
+"""Verify the latest stable signed x86_64 release APK before emulator install."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +15,12 @@ sums_path = pathlib.Path(os.environ["SHA256SUMS_PATH"])
 signer_path = pathlib.Path(os.environ["SIGNER_PATH"])
 artifacts = pathlib.Path(os.environ.get("ARTIFACT_DIR", "artifacts"))
 artifacts.mkdir(parents=True, exist_ok=True)
-expected_name = "SmartTVSafety-0.4.14-x86_64.apk"
+release_tag = os.environ["RELEASE_TAG"]
+match_tag = re.fullmatch(r"v(\d+\.\d+\.\d+)", release_tag)
+if not match_tag:
+    raise SystemExit(f"unsupported release tag format: {release_tag!r}")
+version = match_tag.group(1)
+expected_name = f"SmartTVSafety-{version}-x86_64.apk"
 if apk.name != expected_name or not apk.is_file():
     raise SystemExit(f"expected signed release asset {expected_name}; found {apk}")
 
@@ -46,16 +51,16 @@ if not match or match.group(1).lower() != expected_signer:
 badging = subprocess.run([str(aapt2), "dump", "badging", str(apk)],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
 first = badging.stdout.splitlines()[0] if badging.stdout else ""
-if badging.returncode != 0 or "package: name='com.yasser.tvdim'" not in first or "versionName='0.4.14'" not in first:
+if badging.returncode != 0 or "package: name='com.yasser.tvdim'" not in first or f"versionName='{version}'" not in first:
     raise SystemExit(f"APK package/version mismatch: {first}")
 
 report = {
-    "release_tag": "v0.4.14",
+    "release_tag": release_tag,
     "asset": expected_name,
     "sha256": digest,
     "signer_sha256": expected_signer,
     "package": "com.yasser.tvdim",
-    "version": "0.4.14",
+    "version": version,
     "verified": True,
 }
 (artifacts / "release-apk-verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

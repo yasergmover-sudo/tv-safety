@@ -43,7 +43,6 @@ GROUPS = [
 ANDROID_HOME = pathlib.Path(os.environ["ANDROID_HOME"])
 AVD_HOME = pathlib.Path(os.environ["ANDROID_AVD_HOME"])
 ARTIFACT_DIR = pathlib.Path(os.environ.get("ARTIFACT_DIR", "artifacts"))
-APK = pathlib.Path(os.environ["APK_PATH"])
 FACE = pathlib.Path(os.environ["FACE_IMAGE"])
 NEUTRAL = pathlib.Path(os.environ["NEUTRAL_IMAGE"])
 ADB = ANDROID_HOME / "platform-tools" / "adb"

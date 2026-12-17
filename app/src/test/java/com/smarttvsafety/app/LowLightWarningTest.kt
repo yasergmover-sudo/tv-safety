@@ -64,6 +64,17 @@ class LowLightWarningTest {
         assertTrue(s.lowLightShown())
     }
 
+    /** Off is fully off: no chip, no low-light status line, and the bar is free to stay folded. */
+    @Test fun switchingTheWarningOffLeavesNothingBehind() {
+        val s = ui(darkVideo = true)
+        s.setLowLightEnabled(false)
+        s.setDockCollapsed(true, animate = false)
+        s.render(UiState(0f, false, null, false, null, 0f, lowLight = true), animate = false)
+        assertFalse(s.lowLightShown())
+        assertEquals("المسافة آمنة", s.statusLine())
+        assertFalse("the bar stays folded with the warning switched off", s.dockBarVisible())
+    }
+
     @Test fun warningDoesNotComeBackOnItsOwn() {
         val s = ui(darkVideo = true)
         s.render(UiState(0f, false, null, false, null, 0f, lowLight = false), animate = false)

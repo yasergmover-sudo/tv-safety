@@ -52,8 +52,9 @@ class SoundStackInstrumentedTest {
         assertTrue("the picture gets its volume back", ducks.isNotEmpty() && !ducks.last())
     }
 
-    @Test fun theProximityClipLoadsAndPlaysOnTheRealSoundPool() {
+    @Test fun proximityFallbackUsesTheSelectedCalmVoiceOnTheRealSoundPool() {
         val p = player()
+        p.style = VoiceStyle.SERIOUS
         assertTrue(p.playProximityAlert())
         // It either plays now or finishes loading and plays: both are a working alert, never silence.
         var seen = false
@@ -94,7 +95,12 @@ class SoundStackInstrumentedTest {
                 val s = field(activity, "spokenWarning") as SpokenWarning?
                 assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
             }
+            // ActivityScenario transitions through STARTED before RESUMED on API 26.
+            scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                assertTrue("the activity returns to the foreground", activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            }
         }
     }
 

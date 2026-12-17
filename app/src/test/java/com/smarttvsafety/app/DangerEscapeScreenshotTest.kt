@@ -95,7 +95,12 @@ class DangerEscapeScreenshotTest {
         val s = ui()
         s.render(UiState(0f, false, 15, true, null, 0.2f), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(layoutScrolled(s, "warning-heading"))
+        // The column is taller than the sheet, so the sections near its end can never be scrolled to the
+        // top: scrolling to this one used to clamp at the last pixel and capture the camera and video
+        // sections instead, byte for byte the same picture as settingsCameraAndVideo. Hiding what comes
+        // after it lets the render show this section and the line under it.
+        s.hideSettingsFrom("camera-heading")
+        paparazzi.snapshot(layoutScrolled(s, "voice-heading"))
     }
 
     @Test fun settingsCameraAndVideo() {

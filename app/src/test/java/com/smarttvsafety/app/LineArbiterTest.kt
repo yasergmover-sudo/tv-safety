@@ -89,3 +89,33 @@ class LineArbiterTest {
         assertFalse(d.ducked)
     }
 }
+
+/** A result delivered after the screen is gone is dropped, not thrown. */
+class DroppingExecutorTest {
+    @Test fun workRunsWhileThePoolIsOpen() {
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val e = DroppingExecutor(pool)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        e.execute { latch.countDown() }
+        assertTrue("the work ran", latch.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        pool.shutdown()
+    }
+
+    @Test fun workArrivingAfterShutdownIsDroppedInsteadOfThrown() {
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val e = DroppingExecutor(pool)
+        pool.shutdown()
+        var ran = false
+        e.execute { ran = true }   // must not throw
+        assertFalse("nothing ran after the pool was gone", ran)
+        assertEquals(1, e.dropped)
+    }
+
+    @Test fun manyLateResultsAreAllDropped() {
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val e = DroppingExecutor(pool)
+        pool.shutdown()
+        repeat(50) { e.execute { } }
+        assertEquals(50, e.dropped)
+    }
+}

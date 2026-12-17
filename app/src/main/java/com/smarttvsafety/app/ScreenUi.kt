@@ -185,7 +185,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
      * panel more room and slightly larger type without changing the phone or compact-tablet layout.
      */
     private val largeLandscape = ctx.resources.displayMetrics.widthPixels > ctx.resources.displayMetrics.heightPixels &&
-        widthDp >= 900f && heightDp >= 520f
+        widthDp >= 1400f && heightDp >= 520f
 
     /** A phone held sideways is short: the dock has to leave most of the height to the video. */
     private val short = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density < 520f

@@ -28,7 +28,7 @@ Android 8.0+ · front camera · landscape tablet or phone
 - **Proximity warning. On by default.** The voice asks the child to step back at 70% of the alert distance; if they
   continue toward the screen, a black screen shows a large red warning triangle. Both thresholds follow the
   distance you set. The alert and its voice start enabled; turn either off in settings. When the child crosses the
-  voice threshold, the line cuts off any warning clip already playing, and that interrupted line does not resume.
+  voice threshold, it does not interrupt the independent camera-visibility or screen-off alerts; a lower-priority courtesy line may be replaced.
   A one-time first-launch notice says the proximity alert is on and points to settings. Choose screen only, voice
   only, or both. The video audio ducks while a warning plays and returns afterward. A manual sound-test button is
   included.

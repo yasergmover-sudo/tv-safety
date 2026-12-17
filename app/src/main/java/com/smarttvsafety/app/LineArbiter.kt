@@ -66,3 +66,24 @@ class DuckMixer {
     fun setSpeech(on: Boolean) { speech = on }
     fun reset() { recording = false; speech = false }
 }
+
+/**
+ * Runs work on a pool that may already be shut down.
+ *
+ * The camera and ML Kit hand results back through an executor, and those results can arrive after the
+ * activity is gone. A plain executor throws [java.util.concurrent.RejectedExecutionException] from
+ * inside the library's own callback, which is an uncaught exception in the app process. Here the work
+ * is simply dropped: a frame that no longer matters is cancelled, never a crash.
+ */
+class DroppingExecutor(private val pool: java.util.concurrent.ExecutorService) : java.util.concurrent.Executor {
+    @Volatile var dropped = 0
+        private set
+
+    override fun execute(command: Runnable) {
+        try {
+            pool.execute(command)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            dropped++
+        }
+    }
+}

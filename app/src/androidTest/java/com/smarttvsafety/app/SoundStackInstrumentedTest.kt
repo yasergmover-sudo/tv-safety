@@ -104,6 +104,51 @@ class SoundStackInstrumentedTest {
         }
     }
 
+    @Test fun videoPlaybackPositionSurvivesActivityRecreation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            var targetPosition = 0
+            scenario.onActivity { activity ->
+                val video = field(activity, "video") as android.widget.VideoView
+                val duration = video.duration
+                assertTrue("the bundled demo video is prepared", duration > 1_000)
+                targetPosition = minOf(5_000, duration / 2)
+                video.seekTo(targetPosition)
+            }
+
+            var seekReached = false
+            val seekDeadline = System.currentTimeMillis() + 8_000
+            while (!seekReached && System.currentTimeMillis() < seekDeadline) {
+                scenario.onActivity { activity ->
+                    val video = field(activity, "video") as android.widget.VideoView
+                    seekReached = video.currentPosition >= targetPosition - 300
+                }
+                if (!seekReached) Thread.sleep(100)
+            }
+            assertTrue("the player reaches the requested position before recreation", seekReached)
+
+            scenario.recreate()
+            var restoredPosition = 0
+            var resumed = false
+            val restoreDeadline = System.currentTimeMillis() + 15_000
+            while ((!resumed || restoredPosition < targetPosition - 500) &&
+                System.currentTimeMillis() < restoreDeadline
+            ) {
+                scenario.onActivity { activity ->
+                    val video = field(activity, "video") as android.widget.VideoView
+                    restoredPosition = video.currentPosition
+                    resumed = video.isPlaying
+                }
+                if (!resumed || restoredPosition < targetPosition - 500) Thread.sleep(150)
+            }
+            assertTrue("video playback resumes after Activity recreation", resumed)
+            assertTrue(
+                "the restored playback position is retained (target=$targetPosition, actual=$restoredPosition)",
+                restoredPosition >= targetPosition - 500,
+            )
+        }
+    }
+
     @Test fun everyScreenInTheAppOpensWithoutCrashing() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.RESUMED)

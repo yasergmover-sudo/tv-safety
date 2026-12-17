@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Black-box UI smoke test for the published, signed v0.4.14 x86_64 APK.
+"""Black-box UI smoke test for the published, signed release selected by RELEASE_TAG.
 
 The emulator is started twice from the same AVD. First with a neutral imagefile camera to exercise
 settings/audio/lifecycle without a close face, then with a pinned sample face image to drive the
@@ -20,7 +20,11 @@ from typing import Any
 
 PACKAGE = "com.yasser.tvdim"
 ACTIVITY = "com.yasser.tvdim/.MainActivity"
-RELEASE_TAG = "v0.4.14"
+RELEASE_TAG = os.environ["RELEASE_TAG"]
+VERSION_MATCH = re.fullmatch(r"v(\d+\.\d+\.\d+)", RELEASE_TAG)
+if not VERSION_MATCH:
+    raise SystemExit(f"unsupported release tag format: {RELEASE_TAG!r}")
+VERSION = VERSION_MATCH.group(1)
 AVD = "signed-release-api26"
 GROUPS = [
     ("PROXIMITY", "proximity", "الإنذار الروبوت"),
@@ -429,7 +433,7 @@ def run_ui_phase() -> None:
     launch_emulator(f"imagefile:{NEUTRAL}", wipe=True)
     # Install the exact signed x86_64 asset that was verified against the release manifest.
     package_line = command([str(ANDROID_HOME / "build-tools/34.0.0/aapt2"), "dump", "badging", str(APK)])
-    if "package: name='com.yasser.tvdim'" not in package_line or "versionName='0.4.14'" not in package_line:
+    if "package: name='com.yasser.tvdim'" not in package_line or f"versionName='{VERSION}'" not in package_line:
         raise TestFailure("the downloaded signed APK package/version does not match the expected release")
     adb("install", "-r", str(APK), timeout=180)
     adb("shell", "pm", "clear", PACKAGE, timeout=45)
@@ -444,13 +448,13 @@ def run_ui_phase() -> None:
     time.sleep(2)
     ensure_controls_visible()
     uid = app_uid()
-    note("signed APK install and launch", True, f"version 0.4.14 installed and process is running (uid={uid})")
+    note("signed APK install and launch", True, f"version {VERSION} installed and process is running (uid={uid})")
 
     tap_text("الإعدادات والوضع")
     tap_text("إعدادات")
     for required in ("إنذار القرب", "تشغيل إنذار القرب", "أصوات التنبيهات", "الحساسية"):
         wait_for_text(required, 20)
-    settings_path = screenshot("settings-signed-v0.4.14.png")
+    settings_path = screenshot(f"settings-signed-{VERSION}.png")
     note("settings screen", True, f"live UI hierarchy contains all four section markers; captured {settings_path.name}")
 
     # All alert groups begin at their default-on state on a clean installation.
@@ -609,7 +613,7 @@ def run_ui_phase() -> None:
     if not danger_seen:
         screenshot("danger-not-reached.png")
         raise TestFailure("the face-image camera feed did not reach the signed app's danger screen within 90 seconds")
-    danger_path = screenshot("danger-screen-signed-v0.4.14.png")
+    danger_path = screenshot(f"danger-screen-signed-{VERSION}.png")
     if "تشغيل إنذار القرب" in last_xml:
         raise TestFailure("danger screenshot was captured while settings remained open, not as the danger screen")
     note("danger screen", True, f"static ML Kit test-face feed reached visible Arabic خطر; captured real emulator screenshot {danger_path.name}")
@@ -638,7 +642,7 @@ def main() -> int:
         return 2
     verification = json.loads(verification_path.read_text(encoding="utf-8"))
     if verification.get("verified") is not True or verification.get("release_tag") != RELEASE_TAG:
-        print("signed APK verification report is not a passing v0.4.14 record", file=sys.stderr)
+        print("signed APK verification report does not match the selected release", file=sys.stderr)
         save_report("FAIL", "checksum/signature verification did not pass")
         return 2
     note("release asset integrity", True,

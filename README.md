@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.21 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.22 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -43,9 +43,10 @@ Android 8.0+ · front camera · landscape tablet or phone
   15 cm. The number field and slider stay in sync and save the same value. The number is an estimate from the
   camera, not a measurement: with a child\'s face 11-16 cm wide and a 55-70 degree lens, a 15 cm setting fires
   somewhere between about 10 and 20 cm, and settings says so beside the number.
-- **The distance alert has its own switch**, independent of the danger screen and of the alert\'s master switch.
-  With it off no distance-based alert fires and nothing dims; the camera-covered alert and the rest of the
-  protection keep working.
+- **The spoken proximity line has its own switch**, independent of the danger screen, of the dimming and of
+  the alert\'s master switch. With it off nothing is said as someone approaches; the picture still dims and
+  the black danger screen still shows on their own switches, so the warning goes quiet without the
+  protection going away. The camera-covered alert and the rest of the protection keep working.
 - **A bar that folds away** behind a small arrow, so nobody changes the mode by accident while watching.
 - **What changed in this version.** «التحديثات الجديدة» in settings shows the version installed on this device,
   its release date, and what was added, changed and fixed. The same screen opens by itself once after an
@@ -121,8 +122,8 @@ Renders of the real UI code with a placeholder video and example numbers, not de
 | ![warning line](docs/screenshots/warning-text.png) | ![proximity warning settings](docs/screenshots/proximity-warning-settings.png) | ![phone proximity warning settings](docs/screenshots/proximity-warning-phone.png) |
 
 | Proximity danger screen |
-|---|---|---|
-| ![proximity warning settings](docs/screenshots/proximity-warning-settings.png) | ![phone proximity warning settings](docs/screenshots/proximity-warning-phone.png) | ![danger screen](docs/screenshots/proximity-danger.png) |
+|---|
+| ![danger screen](docs/screenshots/proximity-danger.png) |
 
 | What's new in this version | Update download | Update finished |
 |---|---|---|
@@ -139,7 +140,9 @@ updater checks the signer before it offers an update, so it can never hand you o
 
 The camera is analysed on the device only. No picture is shown, saved or sent, and nothing about the child is
 recorded or counted. The app has no accounts and no server. `INTERNET` is used only to ask GitHub for the
-latest release and to download it; `CAMERA` and `REQUEST_INSTALL_PACKAGES` cover the rest. See
+latest release and to download it; `CAMERA` and `REQUEST_INSTALL_PACKAGES` cover the rest, and
+`FOREGROUND_SERVICE` with `FOREGROUND_SERVICE_DATA_SYNC` keep a started download running while the app is
+closed. See
 [SPEC.md](SPEC.md) for the details and the limits.
 
 ## Known limits

@@ -200,3 +200,35 @@ jobs:
             app/build/paparazzi/**
           if-no-files-found: warn
 
+  refresh-paparazzi-goldens:
+    # One-time migration of checked-in screenshot baselines for the documented 900dp breakpoint.
+    if: github.event_name == 'pull_request' && github.head_ref == 'fix/video-resume-responsive-signed-ui' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          persist-credentials: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with: { gradle-version: '8.7' }
+      - run: scripts/fetch_model.sh
+      - name: Record the updated 900dp screenshots
+        run: gradle :app:recordPaparazziDebug
+      - name: Commit refreshed baselines to this pull request branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/test/snapshots/images
+          if git diff --cached --quiet; then
+            echo "Paparazzi baselines are already current."
+            exit 0
+          fi
+          git commit -m "test: refresh Paparazzi goldens for 900dp layout"
+          git push origin "HEAD:$GITHUB_HEAD_REF"

@@ -175,6 +175,9 @@ class MainActivity : AppCompatActivity() {
 
         video = VideoView(this)
         ui = ScreenUi(this, video)
+        // VideoView is the full-screen child and may consume taps before they reach the root.
+        // Make a tap on the picture explicitly reveal the playback controls.
+        video.setOnClickListener { pokeControls() }
         ui.setMode(mode)
         ui.setProximityAlertSettings(proximityAlertSettings)
         ui.setAppSoundSettings(appSoundSettings)

@@ -143,6 +143,48 @@ jobs:
             exit 1
           fi
           echo "PASS: Android API 26 installed the APK, granted camera permission, and kept the app process running."
+      - name: Run the instrumented suite on the Android 8.0 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          # The emulator booted in the step above is a background process, and the test runner needs it
+          # fully ready, not merely started. Wait for a real device before handing anything to Gradle:
+          # a runner that fails in seconds with no test results at all is an infrastructure failure,
+          # not a failing test, and it must not be read as one.
+          ready=false
+          for attempt in $(seq 1 60); do
+            state="$("$adb" get-state 2>/dev/null || true)"
+            boot="$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$state" == "device" && "$boot" == "1" ]]; then ready=true; break; fi
+            sleep 2
+          done
+          "$adb" devices -l
+          if [[ "$ready" != "true" ]]; then
+            echo "::error::No ready Android device for the instrumented suite; the emulator did not survive."
+            exit 1
+          fi
+          # Animations off: a live window transition can otherwise race the Activity assertions.
+          "$adb" shell settings put global window_animation_scale 0 || true
+          "$adb" shell settings put global transition_animation_scale 0 || true
+          "$adb" shell settings put global animator_duration_scale 0 || true
+          if ! gradle :app:connectedDebugAndroidTest; then
+            echo "::error::The instrumented suite failed. Diagnostics follow."
+            "$adb" devices -l || true
+            "$adb" shell pm list packages | grep -F com.yasser.tvdim || true
+            find app/build/outputs/androidTest-results -maxdepth 3 -type f 2>/dev/null | head -20 || true
+            exit 1
+          fi
+          echo "PASS: the instrumented suite ran on the emulator."
+      - name: Keep the instrumented test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tvsafety-instrumented-results
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          if-no-files-found: warn
       - name: APK size
         run: ls -l app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

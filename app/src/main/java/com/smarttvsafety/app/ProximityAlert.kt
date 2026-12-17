@@ -89,6 +89,13 @@ enum class VoiceTone(val preferenceValue: String, val label: String) {
 }
 
 /**
+ * The recorded set that stands in for [tone] on a device with no Arabic voice. Both sets ship inside
+ * the app, so the fallback speaks in the same register he chose instead of always in the soft one.
+ */
+fun VoiceStyle.forTone(tone: VoiceTone): VoiceStyle =
+    if (tone == VoiceTone.FIRM) VoiceStyle.SERIOUS else VoiceStyle.FUNNY
+
+/**
  * Which alert lines may be spoken, and in which of the two voices. Everything starts on, and each
  * line has its own switch: a child is never left without the warning because a sound preference was
  * turned off somewhere else. The soft voice is the default.

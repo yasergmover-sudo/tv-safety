@@ -42,8 +42,13 @@ class MainActivity : AppCompatActivity() {
     private val blindWatch = BlindWatch()
     @Volatile private var blind = BlindState.CLEAR
     @Volatile private var hasCamPerm = false
-    private var blindWarn = true
-    private val executor = Executors.newSingleThreadExecutor()
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+    /**
+     * The executor the camera and ML Kit are handed. Their results can arrive after this activity is
+     * gone, and a task that can no longer be run is dropped instead of crashing the app with a
+     * RejectedExecutionException. A cancelled frame is fine; a crash is not.
+     */
+    private val executor = DroppingExecutor(analysisExecutor)
     private val detector by lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder().enableTracking()
@@ -92,6 +97,10 @@ class MainActivity : AppCompatActivity() {
     private var appSoundSettings = AppSoundSettings()
     private val proximityCadence = AlertCadence()
     private var player: WarningPlayer? = null
+    /** One voice at a time: every spoken line asks here before it starts. */
+    private val arbiter = LineArbiter()
+    /** The video's volume, held down while either of the two speakers is talking. */
+    private val duck = DuckMixer()
     private var videoPlayer: android.media.MediaPlayer? = null
     private var currentVideoUri: Uri? = null
     private var artwork: StartupArtwork? = null
@@ -166,7 +175,8 @@ class MainActivity : AppCompatActivity() {
         ui.onVoiceToneSelected { tone ->
             appSoundSettings = appSoundSettings.withChoice(tone)
             prefs.edit().putString(VOICE_TONE_KEY, tone.preferenceValue).apply()
-            warnings.reset(); proximityCadence.reset()
+            player?.style = VoiceStyle.FUNNY.forTone(tone)
+            warnings.reset(); proximityCadence.reset(); arbiter.reset()
             player?.stopDistanceWarning(); spokenWarning?.stop()
             pokeControls(30000)
         }
@@ -183,7 +193,7 @@ class MainActivity : AppCompatActivity() {
             proximityAlertSettings = proximityAlertSettings.copy(distanceVoice = on)
             prefs.edit().putBoolean(DISTANCE_ON_KEY, on).apply()
             // Nothing from the distance alert may keep playing once it is switched off.
-            controller.reset(); proximityCadence.reset(); warnings.reset()
+            controller.reset(); proximityCadence.reset(); warnings.reset(); arbiter.reset()
             player?.stopProximityAlert(); player?.stopDistanceWarning(); spokenWarning?.stop()
             ui.render(UiState(), animate = false)
             pokeControls(30000)
@@ -192,9 +202,14 @@ class MainActivity : AppCompatActivity() {
         ui.onAppSoundToggled { sound, enabled ->
             appSoundSettings = appSoundSettings.withEnabled(sound, enabled)
             prefs.edit().putBoolean("sound_group_${sound.preferenceKey}", enabled).apply()
-            if (!enabled) when (sound) {
-                AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> Unit
-                else -> warnings.reset()
+            if (!enabled) {
+                warnings.reset()
+                // The line switched off stops at once; the others keep speaking.
+                when (sound) {
+                    AppAlertSound.OFF -> spokenWarning?.stopTag(LineKind.SCREEN_OFF.tag)
+                    AppAlertSound.PRAISE -> spokenWarning?.stopTag(LineKind.COURTESY.tag)
+                    else -> Unit
+                }
             }
             pokeControls(30000)
         }
@@ -212,25 +227,20 @@ class MainActivity : AppCompatActivity() {
         }
         ui.onHide { ui.showControls(false) }
         warnings.enabled = true
-        ui.setVoiceEnabled(warnings.enabled)
-        ui.onVoiceToggle { on ->
-            warnings.enabled = on
-            prefs.edit().putBoolean("voice_warn", on).apply()
-            if (!on) { warnings.reset(); player?.stopDistanceWarning() }
-            pokeControls(30000)
-        }
-        blindWarn = true
-        ui.setBlindEnabled(blindWarn)
-        ui.onBlindToggle { on ->
-            blindWarn = on
-            prefs.edit().putBoolean("blind_warn", on).apply()
-            if (!on) { blindWatch.reset(); player?.stopBlindWarning() }
-            pokeControls(30000)
-        }
         hasCamPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        val warningPlayer = WarningPlayer(this) { ducked -> duckVideo(ducked) }
+        val warningPlayer = WarningPlayer(this) { ducked ->
+            duck.setRecording(ducked)
+            // The recording is over: the line is free to be replaced, unless the voice is still talking.
+            if (!ducked && !duck.ducked) arbiter.finished()
+            applyDuck()
+        }
         // The device's own Arabic voice reads his line. If it has none, the recording below speaks instead.
-        val speech = SpokenWarning(this) { speaking -> duckVideo(speaking) }
+        val speech = SpokenWarning(this) { speaking ->
+            duck.setSpeech(speaking)
+            // The line is over only when nothing else is still talking: a recording may outlast the voice.
+            if (!speaking && !duck.ducked) arbiter.finished()
+            applyDuck()
+        }
         spokenWarning = speech
         speech.start { voice ->
             runOnUiThread {
@@ -248,11 +258,14 @@ class MainActivity : AppCompatActivity() {
             pokeControls(30000)
         }
         ui.onWarningTextTry { text ->
+            // A test line never talks over a real alert: it waits its turn, and says so plainly.
             val line = WarningText.sanitize(text)
-            if (speech.speak(line)) updateStatusNotice(null)
-            else if (warningPlayer.playProximityAlert(interrupt = true)) {
-                updateStatusNotice("مفيش صوت عربي على الجهاز، فالتطبيق قال التحذير المسجّل")
-            } else updateStatusNotice("استنى التحذير يخلص وجرّب تاني")
+            val played = say(LineKind.COURTESY, line) { warningPlayer.playProximityAlert() == true }
+            updateStatusNotice(when {
+                !played -> "استنى التحذير يخلص وجرّب تاني"
+                speech.voice != SpeechVoice.ARABIC -> "مفيش صوت عربي على الجهاز، فالتطبيق قال التحذير المسجّل"
+                else -> null
+            })
             pokeControls(30000)
         }
         ui.onDangerScreenToggle { on ->
@@ -292,7 +305,11 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("proximity_alert_enabled", on).apply()
             warnings.reset()
             proximityCadence.reset()
-            if (on) warningPlayer.stopDistanceWarning() else warningPlayer.stopProximityAlert()
+            if (on) warningPlayer.stopDistanceWarning()
+            else {
+                // Switched off means quiet now, not after the sentence in progress finishes.
+                warningPlayer.stop(); spokenWarning?.stop(); arbiter.reset()
+            }
             pokeControls(30000)
         }
         ui.onProximityAlertModeSelected { selected ->
@@ -301,14 +318,15 @@ class MainActivity : AppCompatActivity() {
             if (!selected.playsVoice) { proximityCadence.reset(); warningPlayer.stopProximityAlert() }
             pokeControls(30000)
         }
+        // The same line the alert itself says, so the test is the sound he will actually hear.
         ui.onProximityAlertTest {
-            if (!warningPlayer.playProximityAlert()) updateStatusNotice("استنى الإنذار يخلص وجرب تاني")
+            if (!say(LineKind.COURTESY, warningText) { warningPlayer.playProximityAlert() == true })
+                updateStatusNotice("استنى الإنذار يخلص وجرب تاني")
             pokeControls(30000)
         }
-        // One calm voice: the recorded styles are the fallback only, so there is no style to pick.
-        ui.setStyleAvailable(false)
-        warningPlayer.style = VoiceStyle.FUNNY
-        ui.setStyle(VoiceStyle.FUNNY)
+        // The bundled recordings are the fallback for a device with no Arabic voice, and they follow the
+        // tone he picked: «صوت حازم» never falls back to the soft clips.
+        warningPlayer.style = VoiceStyle.FUNNY.forTone(appSoundSettings.choice)
         ui.onDemo { playUri(demoUri()) }
         ui.onPick {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -493,8 +511,9 @@ class MainActivity : AppCompatActivity() {
             ui.setCheckStatus(CheckStatus.CHECKING)
         }
         if (checkRequest != null) return
+        if (isFinishing || isDestroyed) return
         val generation = ++checkGeneration
-        checkRequest = checkExecutor.submit {
+        val submitted = try { checkExecutor.submit {
             if (Thread.currentThread().isInterrupted) return@submit
             val result = try { getUpdateCheckResult() } catch (_: Exception) { CheckResult.Failed }
             runOnUiThread {
@@ -504,7 +523,11 @@ class MainActivity : AppCompatActivity() {
                 manualCheck = false
                 applyUpdateCheckResult(result, showFeedback)
             }
+        } } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The activity is gone: there is nothing left to report to.
+            null
         }
+        checkRequest = submitted
     }
 
     private fun getUpdateCheckResult(): CheckResult {
@@ -720,26 +743,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The video is quiet while a warning speaks, from either the recording or the device's voice. */
-    private fun duckVideo(ducked: Boolean) {
+    /** The video is quiet while any warning speaks, from either the recording or the device's voice. */
+    private fun applyDuck() {
         try {
-            val volume = if (ducked) 0.18f else 1f
+            val volume = if (duck.ducked) 0.18f else 1f
             videoPlayer?.setVolume(volume, volume)
         } catch (_: Throwable) {}
     }
 
     /** Says one line in the device's own Arabic voice. False means: fall back to the bundled recording. */
-    private fun speakLine(line: String): Boolean {
+    private fun speakLine(line: String, tag: String): Boolean {
         val speech = spokenWarning ?: return false
         if (speech.voice != SpeechVoice.ARABIC) return false
-        return speech.speak(line, appSoundSettings.choice)
+        return speech.speak(line, appSoundSettings.choice, tag)
     }
 
-    /** His line in the device's Arabic voice; the recorded warning when there is no Arabic voice. */
-    private fun speakProximity(): Boolean {
-        val speech = spokenWarning
-        if (speech != null && speech.speak(warningText, appSoundSettings.choice)) return true
-        return player?.playProximityAlert(interrupt = true) == true
+    /**
+     * The one door every spoken line goes through: nothing talks over anything else, the newest
+     * relevant line wins, and a line that cannot be said now is dropped rather than queued.
+     * [recorded] is the bundled clip, used only when the device has no Arabic voice.
+     */
+    private fun say(kind: LineKind, line: String, recorded: (() -> Boolean)? = null): Boolean {
+        if (!arbiter.mayStart(kind)) return false
+        if (speakLine(line, kind.tag)) { arbiter.started(kind); return true }
+        if (recorded != null && recorded()) { arbiter.started(kind); return true }
+        return false
     }
 
     private fun demoUri() = Uri.parse("android.resource://$packageName/${R.raw.demo}")
@@ -804,6 +832,7 @@ class MainActivity : AppCompatActivity() {
         val rot = proxy.imageInfo.rotationDegrees
         val uprightW = if (rot % 180 == 0) proxy.width else proxy.height
         val input = InputImage.fromMediaImage(media, rot)
+        try {
         detector.process(input)
             .addOnSuccessListener(executor) { faces ->
                 val now = System.currentTimeMillis()
@@ -867,16 +896,19 @@ class MainActivity : AppCompatActivity() {
                     val noPerm = blindInfo.state == BlindState.NO_PERMISSION
                     val sound = if (noPerm) AppAlertSound.BLIND_PERMISSION else AppAlertSound.BLIND_COVERED
                     if (appSoundSettings.isEnabled(sound)) runOnUiThread {
-                        if (player?.isBusy != true && spokenWarning?.isSpeaking != true) {
-                            val line = if (noPerm) GentleLines.BLIND_PERMISSION else GentleLines.BLIND_COVERED
-                            if (!speakLine(line)) player?.playBlind(noPerm)
-                        }
+                        // The camera warning matters more than anything else being said, so it takes over.
+                        val line = if (noPerm) GentleLines.BLIND_PERMISSION else GentleLines.BLIND_COVERED
+                        say(LineKind.BLIND, line) { player?.playBlind(noPerm) == true }
                     }
                 }
                 val shown = obs.firstOrNull()?.fraction
                 runOnUiThread { render(st, shown, label, light.warn) }
             }
             .addOnCompleteListener(executor) { proxy.close() } // frame is dropped here, never stored
+        } catch (e: Throwable) {
+            // The detector is closed, or the activity is going away: this frame no longer matters.
+            proxy.close()
+        }
     }
 
     /** Average brightness of the camera frame's Y plane, 0 = black and 1 = white. Sampled on a grid, never stored or sent. */
@@ -935,7 +967,9 @@ class MainActivity : AppCompatActivity() {
         return Bitmap.createBitmap(src, l, t, r - l, b - t)
     }
 
-    private fun render(raw: DimState, frac: Float?, label: String?, lowLight: Boolean) {
+    private fun render(raw: DimState, frac: Float?, label: String?, lowLightWarn: Boolean) {
+        // With the low-light switch off nothing about that warning stays active, not even the chrome.
+        val lowLight = lowLightWarn && ui.lowLightEnabled()
         // The dimming and the black screen are separate switches; the voice warns at its own threshold.
         val st = proximityAlertSettings.shownState(raw)
         val now = android.os.SystemClock.uptimeMillis()
@@ -958,10 +992,18 @@ class MainActivity : AppCompatActivity() {
             proximityAlertSettings.mode.playsVoice
         val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
         val speech = spokenWarning
-        val voiceBusy = player?.isBusy == true || speech?.isSpeaking == true
-        val robotStartsNow = proximityCadence.shouldPlay(proximityActive, now, voiceBusy)
-        if (robotStartsNow && !speakProximity()) proximityCadence.reset()
-        if (!proximityActive) { player?.stopProximityAlert(); speech?.stop() }
+        val voiceBusy = arbiter.busy || player?.isBusy == true || speech?.isSpeaking == true
+        // Backed off: the alert line is stale, so it is dropped now and not left talking over the praise.
+        if (!proximityActive) {
+            player?.stopProximityAlert()
+            speech?.stopTag(LineKind.PROXIMITY.tag)
+        }
+        // The repeat waits for its turn instead of cutting the line in progress; refused, it tries again
+        // as soon as the voice is free, because the child is still close.
+        val alertStartsNow = proximityCadence.shouldPlay(proximityActive, now, voiceBusy)
+        if (alertStartsNow && !say(LineKind.PROXIMITY, warningText) { player?.playProximityAlert() == true }) {
+            proximityCadence.reset()
+        }
 
         val counts = player?.counts() ?: emptyMap()
         // The staged distance lines are part of the alert itself; the rest keep their own switches.
@@ -974,16 +1016,25 @@ class MainActivity : AppCompatActivity() {
             }
             group == null || appSoundSettings.isEnabled(group)
         }
-        val decision = warnings.onUpdate(closeness, st.off, now, eventEnabledCounts)
-        if (decision.clip != VoiceWarnings.Clip.NONE && !robotStartsNow && voiceBusy.not()) {
+        // The staged lines belong to the same alert, so they answer to the same switches: with the
+        // voice switched off, or the alert set to «شاشة بس», nothing is said at all.
+        val decision = if (proximityVoiceEnabled) warnings.onUpdate(closeness, st.off, now, eventEnabledCounts)
+        else { warnings.reset(); VoiceWarnings.Decision() }
+        if (decision.clip != VoiceWarnings.Clip.NONE) {
+            val kind = when (decision.clip) {
+                VoiceWarnings.Clip.OFF -> LineKind.SCREEN_OFF
+                VoiceWarnings.Clip.PRAISE -> LineKind.COURTESY
+                else -> LineKind.DISTANCE
+            }
             // The device's calm Arabic voice says the line; the bundled recording is only the fallback
             // for a device with no Arabic voice, so nothing harsh is heard on a device that has one.
             val line = GentleLines.forClip(decision.clip, appSoundSettings.choice)
-            if (line == null || !speakLine(line)) player?.play(decision.clip, decision.slot)
+            if (line != null) say(kind, line) { player?.play(decision.clip, decision.slot) == true }
         }
-        // Backed off (or an event was switched off): stop whatever distance line is still playing.
-        else if (closeness < warnings.clearBelow || !eventEnabledCounts.values.any { it > 0 }) {
-            player?.stopDistanceWarning(); spokenWarning?.stop()
+        // Backed off: whatever distance line is still playing is about something that already ended.
+        if (closeness < warnings.clearBelow || !proximityVoiceEnabled) {
+            player?.stopDistanceWarning()
+            speech?.stopTag(LineKind.PROXIMITY.tag, LineKind.DISTANCE.tag, LineKind.SCREEN_OFF.tag)
         }
 
         val dangerScreen = proximityAlertSettings.showsDangerScreen
@@ -1052,6 +1103,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         foreground = false
+        // Nothing keeps talking once the app is not in front of the child.
+        player?.stop()
+        spokenWarning?.stop()
+        arbiter.reset()
+        duck.reset()
+        applyDuck()
         handler.removeCallbacks(updatePoll)
         // Discard results from this foreground session and don't start its second (signer) request after pause.
         checkGeneration++
@@ -1065,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null); player?.release(); spokenWarning?.release(); super.onDestroy()
         downloadListener?.let { DownloadCenter.stopListening(it) }
-        executor.shutdown(); checkExecutor.shutdownNow()
+        analysisExecutor.shutdown(); checkExecutor.shutdownNow()
         detector.close(); try { classifier?.close() } catch (_: Throwable) {}
     }
 }

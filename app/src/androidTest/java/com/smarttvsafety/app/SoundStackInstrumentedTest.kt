@@ -1,0 +1,124 @@
+package com.smarttvsafety.app
+
+import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * The part of the sound stack that only a real Android system can answer: a real SoundPool, a real
+ * TextToSpeech engine, and the real Activity lifecycle going to the background and back.
+ *
+ * Runs on the Android 8.0 emulator the release workflow already boots. What it cannot answer - the
+ * camera distance estimate and a real device's Arabic voice - is listed in the report as device-only.
+ */
+@RunWith(AndroidJUnit4::class)
+class SoundStackInstrumentedTest {
+
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val players = ArrayList<WarningPlayer>()
+    private val speeches = ArrayList<SpokenWarning>()
+
+    @After fun releaseEverything() {
+        for (p in players) p.release()
+        for (s in speeches) s.release()
+    }
+
+    private fun player(ducked: (Boolean) -> Unit = {}): WarningPlayer =
+        WarningPlayer(ctx, ducked).also { players.add(it) }
+
+    private fun speech(onSpeaking: (Boolean) -> Unit = {}): SpokenWarning =
+        SpokenWarning(ctx, onSpeaking).also { speeches.add(it) }
+
+    @Test fun aRealClipStartsAndStoppingItFreesTheVoiceAtOnce() {
+        val ducks = ArrayList<Boolean>()
+        val p = player { ducks.add(it) }
+        assertFalse("a fresh player is idle", p.isBusy)
+        assertTrue("the clip was accepted", p.play(VoiceWarnings.Clip.PRAISE, 0))
+        assertTrue("and it is playing", p.isBusy)
+        p.stop()
+        assertFalse("stopping frees the voice at once", p.isBusy)
+        assertTrue("the picture gets its volume back", ducks.isNotEmpty() && !ducks.last())
+    }
+
+    @Test fun theProximityClipLoadsAndPlaysOnTheRealSoundPool() {
+        val p = player()
+        assertTrue(p.playProximityAlert())
+        // It either plays now or finishes loading and plays: both are a working alert, never silence.
+        var seen = false
+        for (i in 0 until 60) {
+            if (p.isProximityPlaying) { seen = true; break }
+            Thread.sleep(100)
+        }
+        assertTrue("the alert actually played on the device", seen)
+        p.stopProximityAlert()
+        assertFalse(p.isProximityPlaying)
+    }
+
+    @Test fun theSpeechEngineSettlesOnADefiniteAnswerInsteadOfCheckingForEver() {
+        val latch = CountDownLatch(1)
+        val answer = AtomicReference(SpeechVoice.CHECKING)
+        val s = speech()
+        s.start { v -> answer.set(v); latch.countDown() }
+        assertTrue("the engine answered", latch.await(30, TimeUnit.SECONDS))
+        // ARABIC when the image has an Arabic voice, NO_ARABIC when it has none: both are answers,
+        // and the recorded warning covers the second case.
+        assertNotEquals(SpeechVoice.CHECKING, answer.get())
+        assertFalse("nothing is speaking before it is asked to", s.isSpeaking)
+    }
+
+    @Test fun theAppGoesToTheBackgroundAndComesBackWithNothingStillTalking() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                val p = field(activity, "player") as WarningPlayer?
+                assertNotEquals("the player is wired to the running activity", null, p)
+                p?.play(VoiceWarnings.Clip.PRAISE, 0)
+            }
+            // Backgrounded: the fix under test is that nothing keeps speaking past this point.
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.onActivity { activity ->
+                val p = field(activity, "player") as WarningPlayer?
+                assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
+                val s = field(activity, "spokenWarning") as SpokenWarning?
+                assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
+            }
+            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+    }
+
+    @Test fun everyScreenInTheAppOpensWithoutCrashing() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                val ui = field(activity, "ui") as ScreenUi
+                ui.onSettingsToggle()
+                assertTrue("the settings sheet opens", ui.settingsShown())
+                ui.onSettingsToggle()
+                assertFalse("and closes again", ui.settingsShown())
+                ui.showUpdateProgress(UpdateProgressUi.Ready("0.4.22"))
+                assertTrue("the download screen opens", ui.updateProgressShown())
+                ui.hideSheet()
+                assertFalse(ui.sheetShown())
+            }
+        }
+    }
+
+    /** Reads a private field of the running activity, so the test looks at the real objects. */
+    private fun field(activity: MainActivity, name: String): Any? {
+        val f = MainActivity::class.java.getDeclaredField(name)
+        f.isAccessible = true
+        return f.get(activity)
+    }
+}

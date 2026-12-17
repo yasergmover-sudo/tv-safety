@@ -36,6 +36,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '8.7'
+
       - name: Resolve latest stable release tag
         shell: bash
         env:
@@ -116,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/fetch_model.sh
-          ./gradlew --no-daemon :app:assembleRelease
+          gradle --no-daemon :app:assembleRelease
           unsigned_apk="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release-unsigned.apk"
           aligned_apk="$RUNNER_TEMP/candidate-ui-aligned.apk"
           candidate_apk="$RUNNER_TEMP/candidate-ui-signed.apk"

@@ -1,4 +1,4 @@
-name: Signed v0.4.14 release UI test
+name: Signed latest stable release UI test
 
 on:
   workflow_dispatch:
@@ -20,8 +20,6 @@ jobs:
     permissions:
       contents: read
     env:
-      RELEASE_TAG: v0.4.14
-      ANDROID_I_WANT_MY_TCG: "yes"
       ARTIFACT_DIR: ${{ github.workspace }}/signed-release-ui-artifacts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -32,6 +30,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Resolve latest stable release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_json="$(curl --fail --location --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/latest")"
+          release_tag="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<<"$release_json")"
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Latest stable release has an unsupported tag: $release_tag"
+            exit 1
+          fi
+          echo "RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "Testing latest stable release: $release_tag"
 
       - name: Install Android 8.0 emulator and signing tools
         shell: bash
@@ -64,15 +80,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/signed-release-inputs" "$ARTIFACT_DIR"
-          base='https://github.com/yasergmover-sudo/tv-safety/releases/download/v0.4.14'
+          version="${RELEASE_TAG#v}"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          apk_name="SmartTVSafety-${version}-x86_64.apk"
           curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
-            "$base/SmartTVSafety-0.4.14-x86_64.apk" \
-            -o "$RUNNER_TEMP/signed-release-inputs/SmartTVSafety-0.4.14-x86_64.apk"
+            "$base/$apk_name" \
+            -o "$RUNNER_TEMP/signed-release-inputs/$apk_name"
           curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
             "$base/SHA256SUMS.txt" -o "$RUNNER_TEMP/signed-release-inputs/SHA256SUMS.txt"
           curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
             "$base/SIGNER-SHA256.txt" -o "$RUNNER_TEMP/signed-release-inputs/SIGNER-SHA256.txt"
-          export APK_PATH="$RUNNER_TEMP/signed-release-inputs/SmartTVSafety-0.4.14-x86_64.apk"
+          export APK_PATH="$RUNNER_TEMP/signed-release-inputs/$apk_name"
           export SHA256SUMS_PATH="$RUNNER_TEMP/signed-release-inputs/SHA256SUMS.txt"
           export SIGNER_PATH="$RUNNER_TEMP/signed-release-inputs/SIGNER-SHA256.txt"
           export FACE_IMAGE="$GITHUB_WORKSPACE/scripts/test-fixtures/known-face.png"
@@ -96,7 +114,7 @@ jobs:
         id: test-artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: signed-release-v0.4.14-ui-test-${{ github.run_id }}
+          name: signed-release-ui-test-${{ github.run_id }}
           path: ${{ github.workspace }}/signed-release-ui-artifacts/
           if-no-files-found: error
           retention-days: 14

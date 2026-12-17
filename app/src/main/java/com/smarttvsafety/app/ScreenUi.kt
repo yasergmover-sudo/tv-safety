@@ -179,16 +179,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     /** A phone held sideways is short: the dock has to leave most of the height to the video. */
     private val short = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density < 520f
-    private fun row(vararg views: View) = LinearLayout(ctx).apply {
-        orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        layoutDirection = View.LAYOUT_DIRECTION_RTL
-        gravity = if (narrow) Gravity.START else Gravity.CENTER_VERTICAL
-        views.forEachIndexed { i, v ->
-            addView(v, LinearLayout.LayoutParams(-2, -2).apply {
-                if (i > 0) { if (narrow) topMargin = dp(10) else marginStart = dp(12) }
-            })
-        }
-    }
     private fun round(color: Int, r: Int, stroke: Int = 0, sw: Int = 1) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(r).toFloat(); if (stroke != 0) setStroke(dp(sw), stroke)
     }
@@ -613,21 +603,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
     private var soundSettings = AppSoundSettings()
 
-    /** Spoken distance warnings already present in the app; their event groups have separate switches. */
-    private val btnVoice = pill("التحذير الصوتي: شغال")
-    private var voiceOn = true
-
-    /** Says out loud when the camera is covered or its permission is gone. Separate from the warnings. */
-    private val btnBlind = pill("تنبيه الكاميرا: شغال")
-    private var blindOn = true
-
-    /** Style of the spoken lines. Hidden while only one style has recordings. */
-    private val btnFunny = pill("صوت فكاهي")
-    private val btnSerious = pill("صوت جاد")
-    // Hidden until a second style has clips, so the panel never shows a choice that does nothing.
-    private val styleRow = row(btnFunny, btnSerious).apply { visibility = View.GONE }
-    private var styleChosen = VoiceStyle.FUNNY
-    private var legacyStyleAvailable = false
     private fun modePill(t: String) = tv(t, if (short) 15f else 17f, TEXT, true).apply {
         gravity = Gravity.CENTER; background = round(0x00000000, 16)
         setPadding(dp(6), dp(7), dp(6), dp(7)); maxLines = 1
@@ -859,7 +834,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         setting(btnDemo, "بيشغّل الفيديو اللي جوه التطبيق، عشان تجرب من غير ما تختار حاجة.")
         setting(btnPick, "بتختار فيديو من جهازك يتشغّل بدل التجريبي.")
         setting(btnHide, "بتخفي كل الأزرار وتسيب الفيديو لوحده. دوس على الشاشة ترجع تاني.")
-        addView(styleRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
     private val panel = ScrollView(ctx).apply {
         isFillViewport = true
@@ -1062,6 +1036,17 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         go()
         panel.post { go() }
     }
+    /**
+     * Render-test hook: hides the settings sections from [tag] onward, so a snapshot can show one
+     * section in full. The column is taller than the sheet, so scrolling alone cannot put a section
+     * near the bottom of the list at the top of the screen.
+     */
+    fun hideSettingsFrom(tag: String) {
+        val start = panelContent.indexOfChild(panelContent.findViewWithTag<View>(tag) ?: return)
+        if (start < 0) return
+        for (i in start until panelContent.childCount) panelContent.getChildAt(i).visibility = View.GONE
+    }
+
     fun onSettingsToggle() {
         val open = panel.visibility != View.VISIBLE
         panel.visibility = if (open) View.VISIBLE else View.GONE
@@ -1267,13 +1252,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun dimAlpha() = dimView.alpha
     fun onHide(cb: () -> Unit) = btnHide.setOnClickListener { cb() }
 
-    /** One calm voice: there is no second style to choose, so that row never appears. */
-    private fun updateLegacyVoiceVisibility() {
-        btnVoice.visibility = View.GONE
-        btnBlind.visibility = View.GONE
-        styleRow.visibility = View.GONE
-    }
-
     fun setAppSoundSettings(settings: AppSoundSettings) {
         soundSettings = settings
         for ((sound, toggle) in soundSwitches) {
@@ -1324,7 +1302,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         proximitySwitch.contentDescription = if (alertOn) "إنذار القرب شغال" else "إنذار القرب مقفول"
         proximitySwitch.setOnCheckedChangeListener(null)
         setAlertMode(alertMode)
-        updateLegacyVoiceVisibility()
     }
 
     private fun setAlertMode(mode: ProximityAlertMode) {
@@ -1498,43 +1475,6 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         dangerSwitch.setOnCheckedChangeListener { _, on -> dangerOn = on; cb(on) }
     }
 
-    fun setVoiceEnabled(on: Boolean) {
-        voiceOn = on
-        btnVoice.text = if (on) "التحذير الصوتي: شغال" else "التحذير الصوتي: مقفول"
-        btnVoice.alpha = if (on) 1f else 0.55f
-        btnVoice.contentDescription = if (on) "التحذير الصوتي شغال، اضغط لتقفله" else "التحذير الصوتي مقفول، اضغط لتشغيله"
-    }
-
-    /** Shown only when a second style actually has clips, so no choice can play silence. */
-    fun setStyleAvailable(available: Boolean) {
-        legacyStyleAvailable = available
-        updateLegacyVoiceVisibility()
-    }
-
-    fun setStyle(s: VoiceStyle) {
-        styleChosen = s
-        btnFunny.alpha = if (s == VoiceStyle.FUNNY) 1f else 0.5f
-        btnSerious.alpha = if (s == VoiceStyle.SERIOUS) 1f else 0.5f
-    }
-
-    fun onStyleChosen(cb: (VoiceStyle) -> Unit) {
-        btnFunny.setOnClickListener { if (styleChosen != VoiceStyle.FUNNY) { setStyle(VoiceStyle.FUNNY); cb(VoiceStyle.FUNNY) } }
-        btnSerious.setOnClickListener { if (styleChosen != VoiceStyle.SERIOUS) { setStyle(VoiceStyle.SERIOUS); cb(VoiceStyle.SERIOUS) } }
-    }
-
-    fun setBlindEnabled(on: Boolean) {
-        blindOn = on
-        btnBlind.text = if (on) "تنبيه الكاميرا: شغال" else "تنبيه الكاميرا: مقفول"
-        btnBlind.alpha = if (on) 1f else 0.55f
-    }
-
-    fun onBlindToggle(cb: (Boolean) -> Unit) {
-        btnBlind.setOnClickListener { val on = !blindOn; setBlindEnabled(on); cb(on) }
-    }
-
-    fun onVoiceToggle(cb: (Boolean) -> Unit) {
-        btnVoice.setOnClickListener { val on = !voiceOn; setVoiceEnabled(on); cb(on) }
-    }
     private var chromeTarget = true
     private fun applyHeader(animate: Boolean) {
         val show = chrome.controlsVisible
@@ -1569,6 +1509,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun safetyScreenVisible() = offView.visibility == View.VISIBLE
     fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
     fun lowLightShown() = lowLightChip.visibility == View.VISIBLE
+    fun statusLine() = statusText.text.toString()
 
     fun setMode(m: Mode) {
         val on = round(TEAL, 26); val offBg = round(0x00000000, 26)
@@ -1603,7 +1544,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     fun render(s: UiState, animate: Boolean = true) {
-        chrome.update(s.off, s.dim, s.lowLight)
+        // The low-light switch is a real off switch: with it off the warning is not shown, and the
+        // chrome does not believe a low-light alert is up either, so the bar folds and the status line
+        // keeps reporting the distance instead of a warning he switched off.
+        val lowLightActive = s.lowLight && lowLightOn
+        chrome.update(s.off, s.dim, lowLightActive)
         if (s.off && !offTarget) closePanels()
         applyHeader(animate && !s.off)
         val d = if (s.off) 0f else s.dim
@@ -1637,12 +1582,12 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         setDangerPulse(showDanger, animate)
         val (txt, col) = when {
             s.off -> "قريب جدًا" to RED
-            s.lowLight -> "الضوء واطي" to AMBER
+            lowLightActive -> "الضوء واطي" to AMBER
             s.dim > 0f -> "ابعد شوية عن الشاشة" to AMBER
             else -> "المسافة آمنة" to TEAL
         }
         applyDock()
-        lowLightChip.visibility = if (s.lowLight && !s.off && lowLightOn) View.VISIBLE else View.GONE
+        lowLightChip.visibility = if (lowLightActive && !s.off) View.VISIBLE else View.GONE
         offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())
         statusText.text = txt; statusText.setTextColor(col)

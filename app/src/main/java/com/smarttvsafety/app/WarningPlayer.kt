@@ -81,6 +81,8 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     private var proximitySoundId = 0
     private var proximityLoaded = false
     private var pendingProximityAlert = false
+    /** A clip that never loads must not leave the player looking busy for ever. */
+    private val dropPending = Runnable { pendingProximityAlert = false }
 
     init {
         pool.setOnLoadCompleteListener { _, sampleId, status ->
@@ -88,6 +90,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
                 proximityLoaded = status == 0
                 val pending = pendingProximityAlert
                 pendingProximityAlert = false
+                handler.removeCallbacks(dropPending)
                 if (pending && proximityLoaded) startProximityAlertPlayback()
             }
         }
@@ -102,17 +105,20 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     fun counts(): Map<VoiceWarnings.Clip, Int> = pools(style).mapValues { it.value.ids.size }
 
-    fun play(clip: VoiceWarnings.Clip, slot: Int) {
-        val p = pools(style)[clip] ?: return
-        if (slot !in p.ids.indices) return
+    /** True when a clip actually started. */
+    fun play(clip: VoiceWarnings.Clip, slot: Int): Boolean {
+        val p = pools(style)[clip] ?: return false
+        if (slot !in p.ids.indices) return false
         val len = p.lenMs.getOrNull(slot) ?: 3000L
         takeFocus()
         handler.removeCallbacks(restore)
         if (stream != 0) pool.stop(stream)
         duck(true)
         stream = pool.play(soundOf(p.ids[slot]), 1f, 1f, 1, 0, 1f)
+        if (stream == 0) { endPlayback(); return false }
         playbackKind = PlaybackKind.DISTANCE
         handler.postDelayed(restore, len + 300L)
+        return true
     }
 
     fun playProximityAlert(interrupt: Boolean = false): Boolean {
@@ -122,7 +128,11 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         }
         if (!proximityLoaded) {
             if (proximitySoundId == 0) return false
-            pendingProximityAlert = true
+            if (!pendingProximityAlert) {
+                pendingProximityAlert = true
+                handler.removeCallbacks(dropPending)
+                handler.postDelayed(dropPending, PENDING_LOAD_TIMEOUT_MS)
+            }
             return true
         }
         return startProximityAlertPlayback()
@@ -152,9 +162,6 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     /** Stop legacy distance speech when the new alert mode takes over. */
     fun stopDistanceWarning() { stopIf(PlaybackKind.DISTANCE) }
 
-    /** Stop only the camera-blind warning when that separate setting is switched off. */
-    fun stopBlindWarning() { stopIf(PlaybackKind.BLIND) }
-
     private fun stopIf(kind: PlaybackKind) {
         if (playbackKind == kind) stop()
     }
@@ -163,7 +170,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
      * The app cannot see: the lens is covered, or the camera permission is gone. Chime first, then
      * the line, because the chime alone gets attention before the words start.
      */
-    fun playBlind(noPermission: Boolean) {
+    fun playBlind(noPermission: Boolean): Boolean {
         val res = if (noPermission) blindPerm else blindCover
         val len = if (noPermission) 4300L else 4600L
         takeFocus()
@@ -171,19 +178,24 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         if (stream != 0) pool.stop(stream)
         duck(true)
         stream = pool.play(soundOf(res), 1f, 1f, 1, 0, 1f)
+        if (stream == 0) { endPlayback(); return false }
         playbackKind = PlaybackKind.BLIND
         handler.postDelayed(restore, len + 300L)
+        return true
     }
 
     /** Stops the warning at once (the child backed off) and gives the video its volume back. */
     fun stop() {
         pendingProximityAlert = false
+        handler.removeCallbacks(dropPending)
         if (stream != 0 || ducked) { handler.removeCallbacks(restore); endPlayback() }
     }
 
     fun release() { stop(); pool.release() }
 
     private fun endPlayback() {
+        handler.removeCallbacks(dropPending)
+        pendingProximityAlert = false
         if (stream != 0) pool.stop(stream)
         stream = 0
         playbackKind = PlaybackKind.NONE
@@ -202,6 +214,11 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
             @Suppress("DEPRECATION")
             audio.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         }
+    }
+
+    private companion object {
+        /** Long enough for a first clip to load on a slow device, short enough not to block the alert. */
+        const val PENDING_LOAD_TIMEOUT_MS = 4_000L
     }
 
     private fun abandonFocus() {

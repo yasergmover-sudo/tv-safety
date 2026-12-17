@@ -20,6 +20,8 @@ class SpokenWarning(
     private var engine: TextToSpeech? = null
     private var ready = false
     private var speaking = false
+    /** Which line is being said, so a stale one can be stopped without cutting the one that matters. */
+    private var tag: String? = null
     /** The two installed Arabic voices, when the engine offers more than one. */
     private var softVoice: android.speech.tts.Voice? = null
     private var firmVoice: android.speech.tts.Voice? = null
@@ -58,6 +60,8 @@ class SpokenWarning(
         created?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = setSpeaking(true)
             override fun onDone(utteranceId: String?) = setSpeaking(false)
+            /** A line replaced by a newer one, or stopped, ends here rather than in onDone. */
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = setSpeaking(false)
             @Deprecated("Superseded by onError(String, Int)", ReplaceWith("onError(utteranceId, -1)"))
             override fun onError(utteranceId: String?) = setSpeaking(false)
             override fun onError(utteranceId: String?, errorCode: Int) = setSpeaking(false)
@@ -87,7 +91,7 @@ class SpokenWarning(
      * The soft tone is a little slower and warmer in pace; the firm tone is the engine's own rate.
      * Neither changes the pitch, so neither sounds like a machine pretending to be upset.
      */
-    fun speak(text: String, tone: VoiceTone = VoiceTone.SOFT): Boolean {
+    fun speak(text: String, tone: VoiceTone = VoiceTone.SOFT, lineTag: String = "line"): Boolean {
         val e = engine ?: return false
         if (!ready || voice != SpeechVoice.ARABIC) return false
         val wanted = if (tone == VoiceTone.FIRM) firmVoice else softVoice
@@ -100,8 +104,20 @@ class SpokenWarning(
             TextToSpeech.ERROR
         }
         if (result != TextToSpeech.SUCCESS) { setSpeaking(false); return false }
+        tag = lineTag
         setSpeaking(true)
         return true
+    }
+
+    /** The line speaking now, or null when it is quiet. */
+    val speakingTag: String? get() = if (speaking) tag else null
+
+    /**
+     * Stops only the lines in [tags]. A proximity line that has gone stale is dropped without touching
+     * the screen-closing line, the praise, or a camera warning that is speaking at the same time.
+     */
+    fun stopTag(vararg tags: String) {
+        if (speaking && tag != null && tag in tags) stop()
     }
 
     fun stop() {
@@ -117,6 +133,7 @@ class SpokenWarning(
     }
 
     private fun setSpeaking(value: Boolean) {
+        if (!value) tag = null
         if (speaking == value) return
         speaking = value
         onSpeaking(value)

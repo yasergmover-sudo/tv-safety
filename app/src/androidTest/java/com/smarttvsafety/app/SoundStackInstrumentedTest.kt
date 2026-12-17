@@ -107,13 +107,19 @@ class SoundStackInstrumentedTest {
     @Test fun videoPlaybackPositionSurvivesActivityRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.RESUMED)
-            var targetPosition = 0
+            var duration = 0
+            val prepareDeadline = System.currentTimeMillis() + 12_000
+            while (duration <= 1_000 && System.currentTimeMillis() < prepareDeadline) {
+                scenario.onActivity { activity ->
+                    duration = (field(activity, "video") as android.widget.VideoView).duration
+                }
+                if (duration <= 1_000) Thread.sleep(100)
+            }
+            assertTrue("the bundled demo video is prepared", duration > 1_000)
+
+            val targetPosition = minOf(5_000, duration / 2)
             scenario.onActivity { activity ->
-                val video = field(activity, "video") as android.widget.VideoView
-                val duration = video.duration
-                assertTrue("the bundled demo video is prepared", duration > 1_000)
-                targetPosition = minOf(5_000, duration / 2)
-                video.seekTo(targetPosition)
+                (field(activity, "video") as android.widget.VideoView).seekTo(targetPosition)
             }
 
             var seekReached = false

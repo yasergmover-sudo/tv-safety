@@ -193,9 +193,15 @@ class MainActivity : AppCompatActivity() {
             distanceAlertOn = on
             proximityAlertSettings = proximityAlertSettings.copy(distanceVoice = on)
             prefs.edit().putBoolean(DISTANCE_ON_KEY, on).apply()
-            // Nothing from the distance alert may keep playing once it is switched off.
-            controller.reset(); proximityCadence.reset(); warnings.reset(); arbiter.reset()
-            player?.stopProximityAlert(); player?.stopDistanceWarning(); spokenWarning?.stop()
+            // Stop only distance/proximity alerts; the independent camera-blind warning must continue.
+            controller.reset()
+            proximityCadence.reset()
+            warnings.reset()
+            arbiter.finished(LineKind.DISTANCE)
+            arbiter.finished(LineKind.PROXIMITY)
+            player?.stopProximityAlert()
+            player?.stopDistanceWarning()
+            spokenWarning?.stopTag(LineKind.DISTANCE.tag, LineKind.PROXIMITY.tag)
             ui.render(UiState(), animate = false)
             pokeControls(30000)
         }
@@ -309,12 +315,16 @@ class MainActivity : AppCompatActivity() {
         ui.onProximityAlertToggle { on ->
             proximityAlertSettings = proximityAlertSettings.copy(enabled = on)
             prefs.edit().putBoolean("proximity_alert_enabled", on).apply()
-            warnings.reset()
             proximityCadence.reset()
-            if (on) warningPlayer.stopDistanceWarning()
-            else {
-                // Switched off means quiet now, not after the sentence in progress finishes.
-                warningPlayer.stop(); spokenWarning?.stop(); arbiter.reset()
+            if (on) {
+                warningPlayer.stopDistanceWarning()
+                spokenWarning?.stopTag(LineKind.DISTANCE.tag)
+                arbiter.finished(LineKind.DISTANCE)
+            } else {
+                // This switch owns proximity audio only; camera and screen-off alerts remain independent.
+                warningPlayer.stopProximityAlert()
+                spokenWarning?.stopTag(LineKind.PROXIMITY.tag)
+                arbiter.finished(LineKind.PROXIMITY)
             }
             pokeControls(30000)
         }

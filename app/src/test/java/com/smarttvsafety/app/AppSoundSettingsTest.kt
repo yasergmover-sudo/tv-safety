@@ -84,6 +84,12 @@ class AppSoundSettingsTest {
         assertEquals(setOf(ProximityAlertMode.SCREEN_ONLY, ProximityAlertMode.VOICE_ONLY, ProximityAlertMode.BOTH), ProximityAlertMode.values().toSet())
     }
 
+    /** The bundled recordings are the fallback when the device has no Arabic voice: they follow the tone. */
+    @Test fun theRecordedFallbackSpeaksInTheToneHeChose() {
+        assertEquals(VoiceStyle.FUNNY, VoiceStyle.SERIOUS.forTone(VoiceTone.SOFT))
+        assertEquals(VoiceStyle.SERIOUS, VoiceStyle.FUNNY.forTone(VoiceTone.FIRM))
+    }
+
     @Test fun theSpokenLineStartsAtSeventyPercentOfTheDistance() {
         assertEquals(0.70f, MainActivity.PROXIMITY_WARNING_THRESHOLD, 0.0001f)
         // 70% of the closeness means the line starts at about 1.43 times the distance he set.

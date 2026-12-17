@@ -6,8 +6,8 @@ android {
         applicationId 'com.yasser.tvdim'
         minSdk 26
         targetSdk 34
-        versionCode 29
-        versionName '0.4.23'
+        versionCode 30
+        versionName '0.4.24'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         def requestedAbi = project.findProperty('targetAbi')
         if (requestedAbi != null && !(requestedAbi in ['armeabi-v7a', 'arm64-v8a', 'x86_64'])) {

@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a Android Arabic text-to-speech with recorded fallback, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.23 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.24 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -30,8 +30,8 @@ Android 8.0+ · front camera · landscape tablet or phone
   distance you set. The alert and its voice start enabled; turn either off in settings. When the child crosses the
   voice threshold, it does not interrupt the independent camera-visibility or screen-off alerts; a lower-priority courtesy line may be replaced.
   A one-time first-launch notice says the proximity alert is on and points to settings. Choose screen only, voice
-  only, or both. The video audio ducks while a warning plays and returns afterward. A manual sound-test button is
-  included.
+  only, or both. The bundled demo video is silent; videos selected from the device keep their original sound,
+  which is lowered while a warning plays. A manual sound-test button is included.
 - **Sound switches.** Independently control the screen-off line, the praise line, the camera-covered alert
   and the missing-camera-permission alert. Every line is spoken in the voice you choose.
 - **Camera-covered alert.** If the lens is covered or the camera permission is gone, the app says so out loud
@@ -83,8 +83,8 @@ Android 8.0+ · front camera · landscape tablet or phone
   low-light warning and automatic updates each turn on and off on their own, under clear headings, with
   a plain-Arabic line under every row saying what it does on and off.
 - **Two calm voices.** «صوت هادي» asks and is the default; «صوت حازم» gives the same instruction in a firmer
-  register. Both are the device's own Arabic voice at its natural pitch, so neither sounds mechanical, and the
-  old robotic alert is gone.
+  register. Both are the device's own Arabic voice at its natural pitch. If Arabic TTS is unavailable, the app
+  uses the calm or firm recorded speech selected in settings; the old proximity buzzer is removed.
 
 ## Checking for updates
 

@@ -54,6 +54,15 @@ class LineArbiterTest {
         assertFalse(a.busy)
     }
 
+    @Test fun stoppingDistanceAlertsDoesNotClearTheIndependentCameraWarning() {
+        val a = LineArbiter()
+        a.started(LineKind.BLIND)
+        a.finished(LineKind.DISTANCE)
+        a.finished(LineKind.PROXIMITY)
+        assertEquals(LineKind.BLIND, a.speaking)
+        assertTrue(a.busy)
+    }
+
     @Test fun finishingWithoutAKindClearsWhateverIsSpeaking() {
         val a = LineArbiter()
         a.started(LineKind.SCREEN_OFF)

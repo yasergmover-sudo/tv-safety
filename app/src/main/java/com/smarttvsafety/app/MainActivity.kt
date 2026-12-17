@@ -861,6 +861,7 @@ class MainActivity : AppCompatActivity() {
         try {
         detector.process(input)
             .addOnSuccessListener(executor) { faces ->
+                if (!foreground || isDestroyed) return@addOnSuccessListener
                 val now = android.os.SystemClock.elapsedRealtime()
                 val m = mode
                 // During launch, unknown ages already count as children. Publish an unsafe result
@@ -868,7 +869,7 @@ class MainActivity : AppCompatActivity() {
                 val startupFraction = if (launchSafetyPending) faces.maxOfOrNull { faceFraction(it.boundingBox, uprightW) } else null
                 if (startupFraction != null && controller.isInitiallyNear(startupFraction)) {
                     val startupState = controller.update(startupFraction, now)
-                    runOnUiThread { render(startupState, startupFraction, null, false) }
+                    runOnUiThread { if (foreground && !isDestroyed) render(startupState, startupFraction, null, false) }
                     return@addOnSuccessListener
                 }
                 var upright: Bitmap? = null
@@ -922,13 +923,14 @@ class MainActivity : AppCompatActivity() {
                     val noPerm = blindInfo.state == BlindState.NO_PERMISSION
                     val sound = if (noPerm) AppAlertSound.BLIND_PERMISSION else AppAlertSound.BLIND_COVERED
                     if (appSoundSettings.isEnabled(sound)) runOnUiThread {
+                        if (!foreground || isDestroyed) return@runOnUiThread
                         // The camera warning matters more than anything else being said, so it takes over.
                         val line = if (noPerm) GentleLines.BLIND_PERMISSION else GentleLines.BLIND_COVERED
                         say(LineKind.BLIND, line) { player?.playBlind(noPerm) == true }
                     }
                 }
                 val shown = obs.firstOrNull()?.fraction
-                runOnUiThread { render(st, shown, label, light.warn) }
+                runOnUiThread { if (foreground && !isDestroyed) render(st, shown, label, light.warn) }
             }
             .addOnCompleteListener(ContextCompat.getMainExecutor(this)) { proxy.close() } // cleanup must survive analyzer shutdown
         } catch (e: Throwable) {

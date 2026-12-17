@@ -143,6 +143,23 @@ jobs:
             exit 1
           fi
           echo "PASS: Android API 26 installed the APK, granted camera permission, and kept the app process running."
+      - name: Run the instrumented suite on the Android 8.0 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The emulator booted in the step above is still running and adb is on PATH.
+          adb devices -l
+          gradle :app:connectedDebugAndroidTest
+          echo "PASS: the instrumented suite ran on the emulator."
+      - name: Keep the instrumented test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tvsafety-instrumented-results
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          if-no-files-found: warn
       - name: APK size
         run: ls -l app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

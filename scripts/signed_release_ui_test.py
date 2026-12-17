@@ -423,6 +423,45 @@ def app_logs_and_crash_check(label: str) -> None:
     note("logcat crash scan", True, "no FATAL, fatal signal, or uncaught-exception markers in the captured test log")
 
 
+def capture_failure_diagnostics() -> None:
+    """Persist enough device state to distinguish missing controls from rendering/input failures."""
+    commands = {
+        "failure-display.txt": ("shell", "wm", "size"),
+        "failure-density.txt": ("shell", "wm", "density"),
+        "failure-window.txt": ("shell", "dumpsys", "window", "windows"),
+        "failure-activity.txt": ("shell", "dumpsys", "activity", "activities"),
+        "failure-input.txt": ("shell", "dumpsys", "input"),
+        "failure-surfaceflinger.txt": ("shell", "dumpsys", "SurfaceFlinger", "--list"),
+        "failure-rotation.txt": ("shell", "settings", "get", "system", "user_rotation"),
+    }
+    for name, args in commands.items():
+        try:
+            output = adb(*args, check=False, timeout=60)
+            (ARTIFACT_DIR / name).write_text(output, encoding="utf-8")
+        except Exception as exc:
+            (ARTIFACT_DIR / name).write_text(f"diagnostic command failed: {type(exc).__name__}: {exc}\\n", encoding="utf-8")
+
+    try:
+        dump_result = adb("shell", "uiautomator", "dump", "/sdcard/failure-window.xml", check=False, timeout=90)
+        (ARTIFACT_DIR / "failure-uiautomator-command.txt").write_text(dump_result, encoding="utf-8")
+        hierarchy = adb("exec-out", "cat", "/sdcard/failure-window.xml", check=False, timeout=30)
+        if hierarchy.lstrip().startswith("<?xml") or hierarchy.lstrip().startswith("<hierarchy"):
+            (ARTIFACT_DIR / "failure-ui-hierarchy.xml").write_text(hierarchy, encoding="utf-8")
+        else:
+            (ARTIFACT_DIR / "failure-ui-hierarchy-unavailable.txt").write_text(hierarchy, encoding="utf-8")
+    except Exception as exc:
+        (ARTIFACT_DIR / "failure-uiautomator-error.txt").write_text(
+            f"{type(exc).__name__}: {exc}\\n", encoding="utf-8"
+        )
+
+    try:
+        screenshot("failure-screenshot.png")
+    except Exception as exc:
+        (ARTIFACT_DIR / "failure-screenshot-error.txt").write_text(
+            f"{type(exc).__name__}: {exc}\\n", encoding="utf-8"
+        )
+
+
 def save_report(status: str, error: str | None = None) -> None:
     payload = {
         "status": status,
@@ -705,9 +744,7 @@ def main() -> int:
         print(f"TEST FAILED: {failure}", file=sys.stderr, flush=True)
         try:
             if emulator is not None and emulator.poll() is None:
-                (ARTIFACT_DIR / "failure-screenshot.png").write_bytes(
-                    subprocess.run([str(ADB), "exec-out", "screencap", "-p"], stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, check=False, timeout=20).stdout)
+                capture_failure_diagnostics()
                 log = adb("logcat", "-d", "-v", "threadtime", "-b", "all", check=False, timeout=60)
                 (ARTIFACT_DIR / "logcat.txt").write_text(log, encoding="utf-8")
                 (ARTIFACT_DIR / "adb-devices.txt").write_text(adb("devices", "-l", check=False), encoding="utf-8")

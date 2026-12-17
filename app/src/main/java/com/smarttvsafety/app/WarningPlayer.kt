@@ -152,6 +152,9 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         handler.removeCallbacks(abandonPending)
         pendingClip = null
         if (stream != 0) pool.stop(stream)
+        stream = 0
+        // The previous stream has ended even if the new sample is still decoding.
+        playbackKind = PlaybackKind.NONE
         duck(true)
         stream = pool.play(id, 1f, 1f, 1, 0, 1f)
         if (stream == 0) {

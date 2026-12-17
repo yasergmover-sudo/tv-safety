@@ -6,8 +6,9 @@ android {
         applicationId 'com.yasser.tvdim'
         minSdk 26
         targetSdk 34
-        versionCode 27
-        versionName '0.4.21'
+        versionCode 28
+        versionName '0.4.22'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         def requestedAbi = project.findProperty('targetAbi')
         if (requestedAbi != null && !(requestedAbi in ['armeabi-v7a', 'arm64-v8a', 'x86_64'])) {
             throw new GradleException("Unsupported targetAbi: ${requestedAbi}")
@@ -43,4 +44,7 @@ dependencies {
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.19.2'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20231013'
+    androidTestImplementation 'androidx.test:core:1.5.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test:runner:1.5.2'
 }

@@ -9,7 +9,7 @@ import org.junit.Test
 class WarningTextTest {
 
     @Test fun theDefaultLineIsTheOneHeAskedFor() {
-        assertEquals("من فضلك ابعد عن الشاشة", WarningText.DEFAULT)
+        assertEquals("من فضلك ابتعد عن الشاشة", WarningText.DEFAULT)
         assertEquals(WarningText.DEFAULT, WarningText.sanitize(null))
         assertEquals(WarningText.DEFAULT, WarningText.sanitize(""))
         assertEquals(WarningText.DEFAULT, WarningText.sanitize("   \n\t "))

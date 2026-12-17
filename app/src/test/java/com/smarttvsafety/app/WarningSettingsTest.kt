@@ -41,7 +41,7 @@ class WarningSettingsTest {
         val s = ui()
         s.onSettingsToggle()
         val field = s.root.findViewWithTag<TextView>("warning-text-field")
-        assertEquals("من فضلك ابعد عن الشاشة", field.text.toString())
+        assertEquals("من فضلك ابتعد عن الشاشة", field.text.toString())
         assertEquals(WarningText.DEFAULT, s.warningText())
     }
 

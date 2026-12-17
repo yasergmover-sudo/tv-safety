@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.18 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.19 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -22,26 +22,30 @@ Android 8.0+ · front camera · landscape tablet or phone
 - **Distance dimming.** The front camera measures how wide the largest face is; the screen dims as it grows
   and turns off when the child is very close. Nothing else is measured.
 - **Two modes.** Everyone, or children only, where an on-device age model decides who counts.
-- **Spoken warnings.** Fifteen recorded Arabic lines in three stages, in a playful or a serious voice, with a
-  countdown before the screen turns off and a praise line when the child backs away. Each alert group has
-  its own switch.
-- **Proximity warning. On by default.** The bundled robot voice asks the child to move back at a closer threshold;
-  if they continue toward the screen, a black screen shows a vector eye and «خطر». Both thresholds follow the
-  existing sensitivity control: the voice starts at 70% of the screen-off threshold. The alert and its voice
-  start enabled; turn either off in settings. When the child crosses the voice threshold, the robot line cuts off
-  any warning clip already playing, and that interrupted line does not resume. A one-time first-launch notice says
-  the proximity alert is on and points to settings. Choose screen only, voice only, or both. The video audio ducks
-  while a warning plays and returns afterward. A manual sound-test button is included.
-- **Sound switches.** Independently control the proximity clip, calm warning, stronger warning, countdown,
-  screen-off line, praise, camera-covered alert, and missing-camera-permission alert. Random clip variations
-  within an event group share its switch.
+- **Spoken warnings.** Every alert line is spoken in one of two calm voices, in three stages, with a countdown
+  before the screen turns off and a praise line when the child backs away. Each alert group has its own switch.
+  The bundled recordings are the fallback for a device with no Arabic voice.
+- **Proximity warning. On by default.** The voice asks the child to step back at 70% of the alert distance; if they
+  continue toward the screen, a black screen shows a large red warning triangle. Both thresholds follow the
+  distance you set. The alert and its voice start enabled; turn either off in settings. When the child crosses the
+  voice threshold, the line cuts off any warning clip already playing, and that interrupted line does not resume.
+  A one-time first-launch notice says the proximity alert is on and points to settings. Choose screen only, voice
+  only, or both. The video audio ducks while a warning plays and returns afterward. A manual sound-test button is
+  included.
+- **Sound switches.** Independently control the countdown, the screen-off line, the praise line, the
+  camera-covered alert and the missing-camera-permission alert. Every line is spoken in the voice you choose.
 - **Camera-covered alert.** If the lens is covered or the camera permission is gone, the app says so out loud
   and shows it on screen, instead of looking like it is protecting a screen it cannot see.
 - **Low-light warning.** In a dark room where the camera cannot see, a small amber chip says the protection
   may not be working.
 - **Updates that arrive by themselves.** Checks on open or return and every ten minutes while the app is open.
-- **Sensitivity** from 0.60 to 1.60, adjusted by slider or by typing a number. The number field and slider
-  stay in sync and save the same value.
+- **Alert distance in centimetres**, from 15 to 60, adjusted by slider or by typing a number; the default is
+  15 cm. The number field and slider stay in sync and save the same value. The number is an estimate from the
+  camera, not a measurement: with a child\'s face 11-16 cm wide and a 55-70 degree lens, a 15 cm setting fires
+  somewhere between about 10 and 20 cm, and settings says so beside the number.
+- **The distance alert has its own switch**, independent of the danger screen and of the alert\'s master switch.
+  With it off no distance-based alert fires and nothing dims; the camera-covered alert and the rest of the
+  protection keep working.
 - **A bar that folds away** behind a small arrow, so nobody changes the mode by accident while watching.
 - **What changed in this version.** «التحديثات الجديدة» in settings shows the version installed on this device,
   its release date, and what was added, changed and fixed. The same screen opens by itself once after an
@@ -60,18 +64,18 @@ Android 8.0+ · front camera · landscape tablet or phone
   jumping back to the beginning. A partial is only thrown away when it is longer than the asset or its
   SHA-256 does not match.
 - **Your own warning line.** Type the sentence the app says when a child gets close, in settings, and the
-  app speaks it with the device's own Arabic voice: one natural sentence, no bundled audio and no voice
-  styles. The default is «من فضلك ابعد عن الشاشة», and «جرّب» says the line immediately so you can hear it
+  app speaks it with the device's own Arabic voice: one natural sentence, no bundled audio and no pitch
+  tricks. The default is «من فضلك ابتعد عن الشاشة», and «جرّب» says the line immediately so you can hear it
   before saving. If the device has no Arabic voice, settings says so plainly and the recorded warning keeps
   playing instead, so the protection never goes silent.
-- **The danger screen is its own switch.** The black screen with the eye and «خطر» can be turned off while
+- **The danger screen is its own switch.** The black screen with the large red warning triangle can be turned off while
   the voice keeps warning, and the voice can be turned off while the screen keeps showing. The three-way
   output mode stays as it was, and neither control can silence the other. With the screen switched off the
   alert does not touch the picture at all: no black overlay, no dimming and no video stop, so the child hears
   the warning while whatever they were watching stays exactly as it is.
-- **One selectable alert sound at a time.** «الإنذار الروبوت», «تحذير قريب» and «تحذير أقوى» exclude each other,
-  and turning the chosen one off leaves them all off. The countdown, the screen-off line, the praise line and
-  the two camera alerts keep their own switches and play alongside whichever sound is chosen.
+- **Two calm voices.** «صوت هادي» asks and is the default; «صوت حازم» gives the same instruction in a firmer
+  register. Both are the device's own Arabic voice at its natural pitch, so neither sounds mechanical, and the
+  old robotic alert is gone.
 
 ## Checking for updates
 

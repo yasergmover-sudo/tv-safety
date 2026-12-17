@@ -137,21 +137,20 @@ class UpdateUiTest {
         }
     }
 
-    @Test fun theAlertSoundsAreOneChoiceAndTheChosenOneCanBeTurnedOff() {
+    @Test fun everyAlertLineHasItsOwnSwitchAndNothingIsVibrating() {
         val s = ui()
-        val chosen = mutableListOf<AppAlertSound?>()
-        s.setAppSoundSettings(AppSoundSettings(AppAlertSound.PROXIMITY))
-        s.onAppSoundChosen { chosen.add(it) }
-        assertEquals(AppAlertSound.PROXIMITY, s.soundChoice())
-
-        s.soundRowFor(AppAlertSound.CALM).performClick()
-        assertEquals(AppAlertSound.CALM, s.soundChoice())
-        assertEquals(listOf<AppAlertSound?>(AppAlertSound.CALM), chosen)
-
-        // The row he taps again turns the group off instead of picking another sound for him.
-        s.soundRowFor(AppAlertSound.CALM).performClick()
-        assertEquals(null, s.soundChoice())
-        assertEquals(listOf<AppAlertSound?>(AppAlertSound.CALM, null), chosen)
+        val changes = mutableListOf<Pair<AppAlertSound, Boolean>>()
+        s.setAppSoundSettings(AppSoundSettings())
+        s.onAppSoundToggled { sound, on -> changes.add(sound to on) }
+        for (sound in AppAlertSound.ALL) {
+            val toggle = s.root.findViewWithTag<View>("sound-switch-${sound.preferenceKey}")
+            assertTrue("$sound has no switch", toggle is android.widget.Switch)
+            assertTrue((toggle as android.widget.Switch).isChecked)
+            assertFalse(toggle.isHapticFeedbackEnabled)
+        }
+        val countdown = s.root.findViewWithTag<android.widget.Switch>("sound-switch-countdown")
+        countdown.isChecked = false
+        assertEquals(listOf(AppAlertSound.COUNTDOWN to false), changes)
         assertFalse(s.root.findViewWithTag<View>("update-check-button").isHapticFeedbackEnabled)
     }
 

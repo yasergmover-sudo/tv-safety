@@ -16,11 +16,11 @@ enum class ProximityAlertMode(val preferenceValue: String) {
 }
 
 /**
- * Settings that do not encode the trigger threshold, which is being settled separately.
+ * Settings that do not encode the trigger distance, which is the distance control's own job.
  *
- * [dangerScreen] is its own switch, on top of the three-way mode: the black eye screen can be turned
- * off while the voice keeps warning, and the voice can be turned off while the screen keeps showing.
- * Neither control can silence the other.
+ * [dangerScreen] is its own switch, on top of the three-way mode: the black warning-triangle screen
+ * can be turned off while the voice keeps warning, and the voice can be turned off while the screen
+ * keeps showing. Neither control can silence the other.
  */
 data class ProximityAlertSettings(
     val enabled: Boolean = true,
@@ -37,7 +37,7 @@ data class ProximityAlertSettings(
      */
     val touchesScreen: Boolean get() = enabled && mode.showsDangerScreen && dangerScreen
 
-    /** The black eye screen itself, once the alert is allowed to touch the screen. */
+    /** The black warning-triangle screen itself, once the alert is allowed to touch the screen. */
     val showsDangerScreen: Boolean get() = touchesScreen
 }
 
@@ -48,51 +48,60 @@ data class ProximityAlertSettings(
 fun ProximityAlertSettings.shownState(st: DimState): DimState =
     if (touchesScreen) st else st.copy(dim = 0f, off = false)
 
-/** User-facing alert event groups. Random recordings within a group remain interchangeable. */
-enum class AppAlertSound(val preferenceKey: String, val label: String, val selectable: Boolean) {
-    PROXIMITY("proximity", "الإنذار الروبوت", true),
-    CALM("calm", "تحذير قريب", true),
-    STRONG("strong", "تحذير أقوى", true),
-    COUNTDOWN("countdown", "العد التنازلي", false),
-    OFF("off", "صوت الشاشة السوداء", false),
-    PRAISE("praise", "تشجيع عند الابتعاد", false),
-    BLIND_COVERED("camera_covered", "الكاميرا متغطية", false),
-    BLIND_PERMISSION("camera_permission", "إذن الكاميرا", false);
+/**
+ * The alert events that keep their own on/off switch. Every one of them is spoken in the same calm
+ * voice; the switch decides whether the line is said at all, never how loud or how harsh it is.
+ * The staged distance lines (calm, strong) are not here: they are part of the alert itself and are
+ * always said while the alert is on.
+ */
+enum class AppAlertSound(val preferenceKey: String, val label: String) {
+    COUNTDOWN("countdown", "العد التنازلي قبل ما الشاشة تقفل"),
+    OFF("off", "جملة الشاشة اللي بتقفل"),
+    PRAISE("praise", "تشجيع لما يبعد"),
+    BLIND_COVERED("camera_covered", "الكاميرا متغطية"),
+    BLIND_PERMISSION("camera_permission", "إذن الكاميرا");
 
     companion object {
-        /** The three sounds that exclude each other. Everything else keeps its own switch. */
-        val SELECTABLE = values().filter { it.selectable }
-        val ALWAYS_ON_GROUPS = values().filterNot { it.selectable }.toSet()
+        val ALL: List<AppAlertSound> = values().toList()
     }
 }
 
 /**
- * The selectable alert sounds are one choice: picking one turns the others off, and turning the
- * chosen one off leaves them all off. The countdown, the screen-off line, the praise and the camera
- * alerts are not part of that group and keep their own switches, so a safety warning is never
- * silenced by a sound preference.
+ * The two voices every alert can be said in. Both are human and calm; they differ in firmness, not
+ * in volume: the soft one asks, the firm one tells. Neither is the old robotic sound.
  */
-data class AppSoundSettings(
-    val choice: AppAlertSound? = AppAlertSound.PROXIMITY,
-    val others: Set<AppAlertSound> = AppAlertSound.ALWAYS_ON_GROUPS,
-) {
-    fun isEnabled(sound: AppAlertSound): Boolean =
-        if (sound.selectable) sound == choice else sound in others
-
-    fun withEnabled(sound: AppAlertSound, value: Boolean): AppSoundSettings = when {
-        !sound.selectable -> copy(others = if (value) others + sound else others - sound)
-        value -> copy(choice = sound)
-        choice == sound -> copy(choice = null)
-        else -> this
-    }
+enum class VoiceTone(val preferenceValue: String, val label: String) {
+    SOFT("soft", "صوت هادي"),
+    FIRM("firm", "صوت حازم");
 
     companion object {
-        /** The saved choice and the saved switches; anything unset starts on. */
+        fun fromPreference(value: String?): VoiceTone =
+            values().firstOrNull { it.preferenceValue == value } ?: SOFT
+    }
+}
+
+/**
+ * Which alert lines may be spoken, and in which of the two voices. Everything starts on, and each
+ * line has its own switch: a child is never left without the warning because a sound preference was
+ * turned off somewhere else. The soft voice is the default.
+ */
+data class AppSoundSettings(
+    val choice: VoiceTone = VoiceTone.SOFT,
+    val enabled: Set<AppAlertSound> = AppAlertSound.ALL.toSet(),
+) {
+    fun isEnabled(sound: AppAlertSound): Boolean = sound in enabled
+
+    fun withEnabled(sound: AppAlertSound, value: Boolean): AppSoundSettings =
+        copy(enabled = if (value) enabled + sound else enabled - sound)
+
+    fun withChoice(tone: VoiceTone): AppSoundSettings = copy(choice = tone)
+
+    companion object {
+        /** The saved voice and switches; anything unset starts on, and the voice starts soft. */
         fun fromPreference(choiceKey: String?, othersOn: (AppAlertSound) -> Boolean): AppSoundSettings =
             AppSoundSettings(
-                choice = if (choiceKey == null) AppAlertSound.PROXIMITY
-                else AppAlertSound.SELECTABLE.firstOrNull { it.preferenceKey == choiceKey },
-                others = AppAlertSound.ALWAYS_ON_GROUPS.filterTo(mutableSetOf()) { othersOn(it) },
+                choice = VoiceTone.fromPreference(choiceKey),
+                enabled = AppAlertSound.ALL.filterTo(mutableSetOf()) { othersOn(it) },
             )
     }
 }
@@ -125,7 +134,7 @@ class AlertCadence(private val repeatIntervalMs: Long = DEFAULT_REPEAT_INTERVAL_
     fun reset() { lastStartedAtMs = null }
 
     companion object {
-        /** A 1.8s clip followed by 3.2s of quiet, not a back-to-back siren. */
+        /** A short line followed by a few seconds of quiet, not a back-to-back siren. */
         const val DEFAULT_REPEAT_INTERVAL_MS = 5_000L
     }
 }

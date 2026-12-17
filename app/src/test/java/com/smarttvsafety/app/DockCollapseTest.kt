@@ -81,7 +81,7 @@ class DockCollapseTest {
     }
 
     @Test fun alreadyUnsafeAtLaunchTakesOverImmediately() {
-        val st = ProximityController().update(.60f, 1L)
+        val st = ProximityController().update(.80f, 1L)
         assertTrue(st.off)
         val s = ui()
         s.render(UiState(off = st.off, dim = st.dim), animate = true)

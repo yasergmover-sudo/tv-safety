@@ -85,7 +85,7 @@ class DemoVideoTest {
             video.t = t
             ui.setMode(mode)
             ui.render(UiState(dim = st.dim, off = st.off, cm = ProximityController.estimateCm(frac).toInt(), hasFace = true, label = label,
-                closeness = ((st.smoothed * ctrl.sensitivity) / 0.5f).coerceIn(0f, 1f)), animate = false)
+                closeness = ctrl.closeness(st.smoothed).coerceIn(0f, 1f)), animate = false)
             if (panel) { ui.onSettingsToggle(); panel = false }
             caption.text = cap
             paparazzi.snapshot(ui.root, "f%03d".format(f))

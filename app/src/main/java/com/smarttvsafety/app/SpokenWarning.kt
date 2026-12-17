@@ -20,6 +20,9 @@ class SpokenWarning(
     private var engine: TextToSpeech? = null
     private var ready = false
     private var speaking = false
+    /** The two installed Arabic voices, when the engine offers more than one. */
+    private var softVoice: android.speech.tts.Voice? = null
+    private var firmVoice: android.speech.tts.Voice? = null
 
     /** What the engine can do; [SpeechVoice.CHECKING] until it has started. */
     @Volatile var voice: SpeechVoice = SpeechVoice.CHECKING
@@ -42,6 +45,7 @@ class SpokenWarning(
                 if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                     SpeechVoice.NO_ARABIC
                 } else {
+                    pickVoices(e)
                     SpeechVoice.ARABIC
                 }
             } else {
@@ -60,12 +64,35 @@ class SpokenWarning(
         })
     }
 
-    /** True when the line was handed to the device's Arabic voice. False means: use the recording. */
-    fun speak(text: String): Boolean {
+    /**
+     * The engine's Arabic voices, if it has more than one: the soft tone keeps the engine's own
+     * default, the firm tone takes a different Arabic voice when there is one. Gender is never
+     * claimed - the engine names its voices, not their owners - and the pitch is never touched.
+     */
+    private fun pickVoices(e: TextToSpeech) {
+        try {
+            val arabic = e.voices.orEmpty().filter { it.locale.language == "ar" }.sortedBy { it.name }
+            if (arabic.isEmpty()) return
+            softVoice = arabic.firstOrNull { it.name.contains("female", true) } ?: arabic.first()
+            firmVoice = arabic.firstOrNull { it.name.contains("male", true) && !it.name.contains("female", true) }
+                ?: arabic.firstOrNull { it != softVoice }
+        } catch (_: Throwable) {
+            softVoice = null
+            firmVoice = null
+        }
+    }
+
+    /**
+     * True when the line was handed to the device's Arabic voice. False means: use the recording.
+     * The soft tone is a little slower and warmer in pace; the firm tone is the engine's own rate.
+     * Neither changes the pitch, so neither sounds like a machine pretending to be upset.
+     */
+    fun speak(text: String, tone: VoiceTone = VoiceTone.SOFT): Boolean {
         val e = engine ?: return false
         if (!ready || voice != SpeechVoice.ARABIC) return false
-        // One natural voice: the engine's own rate and pitch, nothing added.
-        e.setSpeechRate(1f)
+        val wanted = if (tone == VoiceTone.FIRM) firmVoice else softVoice
+        if (wanted != null) { try { e.voice = wanted } catch (_: Throwable) {} }
+        e.setSpeechRate(if (tone == VoiceTone.FIRM) 1f else 0.95f)
         e.setPitch(1f)
         val result = try {
             e.speak(WarningText.sanitize(text), TextToSpeech.QUEUE_FLUSH, null, UTTERANCE)

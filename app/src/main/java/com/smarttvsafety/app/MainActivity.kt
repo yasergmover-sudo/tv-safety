@@ -81,6 +81,8 @@ class MainActivity : AppCompatActivity() {
     // Spoken distance warnings: pure decision logic plus the player that ducks the video.
     private val warnings = VoiceWarnings()
     private var proximityAlertSettings = ProximityAlertSettings()
+    /** The distance alert's own switch: off means no distance-based alert, everything else unchanged. */
+    @Volatile private var distanceAlertOn = true
     private var appSoundSettings = AppSoundSettings()
     private val proximityCadence = AlertCadence()
     private var player: WarningPlayer? = null
@@ -113,7 +115,10 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
-        controller.sensitivity = prefs.getFloat("sens", 1f)
+        // 0.4.19 sets the alert in centimetres and every install starts at 15 cm. A saved abstract
+        // sensitivity is deliberately not carried over: 15 cm is the number he asked for by name.
+        controller.distanceCm = prefs.getFloat(DISTANCE_KEY, ProximityController.DEFAULT_DISTANCE_CM)
+        distanceAlertOn = prefs.getBoolean(DISTANCE_ON_KEY, true)
         proximityAlertSettings = ProximityAlertSettings(
             enabled = prefs.getBoolean("proximity_alert_enabled", true),
             mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both")),
@@ -123,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         warningText = WarningText.sanitize(prefs.getString(WARNING_TEXT_KEY, null))
         // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
         appSoundSettings = AppSoundSettings.fromPreference(
-            prefs.getString(SOUND_CHOICE_KEY, null),
+            prefs.getString(VOICE_TONE_KEY, null),
         ) { sound -> prefs.getBoolean("sound_group_${sound.preferenceKey}", true) }
         if (!prefs.getBoolean(PROXIMITY_NOTICE_SHOWN_KEY, false)) {
             if (proximityAlertSettings.enabled) proximityNoticePending = true
@@ -148,14 +153,24 @@ class MainActivity : AppCompatActivity() {
         ui.setMode(mode)
         ui.setProximityAlertSettings(proximityAlertSettings)
         ui.setAppSoundSettings(appSoundSettings)
+        ui.onVoiceToneSelected { tone ->
+            appSoundSettings = appSoundSettings.withChoice(tone)
+            prefs.edit().putString(VOICE_TONE_KEY, tone.preferenceValue).apply()
+            warnings.reset(); proximityCadence.reset()
+            player?.stopDistanceWarning(); spokenWarning?.stop()
+            pokeControls(30000)
+        }
         ui.setWarningText(warningText)
         ui.setDangerScreenEnabled(proximityAlertSettings.dangerScreen)
-        ui.onAppSoundChosen { choice ->
-            appSoundSettings = appSoundSettings.copy(choice = choice)
-            prefs.edit().putString(SOUND_CHOICE_KEY, choice?.preferenceKey).apply()
-            // Whatever was playing belongs to the sound he just left.
-            proximityCadence.reset(); player?.stopProximityAlert()
-            warnings.reset(); player?.stopDistanceWarning()
+        ui.setDistanceAlertEnabled(distanceAlertOn)
+        ui.setDistanceLabel(controller.distanceCm)
+        ui.onDistanceAlertToggle { on ->
+            distanceAlertOn = on
+            prefs.edit().putBoolean(DISTANCE_ON_KEY, on).apply()
+            // Nothing from the distance alert may keep playing once it is switched off.
+            controller.reset(); proximityCadence.reset(); warnings.reset()
+            player?.stopProximityAlert(); player?.stopDistanceWarning(); spokenWarning?.stop()
+            ui.render(UiState(), animate = false)
             pokeControls(30000)
         }
         // The countdown, screen-off, praise and camera alerts keep their own independent switches.
@@ -170,7 +185,10 @@ class MainActivity : AppCompatActivity() {
         }
         ui.onModeSelected { setMode(it); pokeControls() }
         ui.onMenuButton { ui.onMenuToggle(); pokeControls(30000) }
-        ui.onMenuSettings { ui.onSettingsToggle(); ui.setSensitivityText(controller.sensitivity, force = true); pokeControls(30000) }
+        ui.onMenuSettings {
+            ui.onSettingsToggle(); ui.setDistanceText(controller.distanceCm, force = true)
+            ui.setDistanceLabel(controller.distanceCm); pokeControls(30000)
+        }
         ui.setDockCollapsed(prefs.getBoolean("dock_collapsed", false), animate = false)
         ui.onDockToggle { c ->
             prefs.edit().putBoolean("dock_collapsed", c).apply()
@@ -246,18 +264,10 @@ class MainActivity : AppCompatActivity() {
             if (!warningPlayer.playProximityAlert()) updateStatusNotice("استنى الإنذار يخلص وجرب تاني")
             pokeControls(30000)
         }
-        // The style picker only appears when a second set of recordings exists.
-        ui.setStyleAvailable(warningPlayer.hasStyle(VoiceStyle.SERIOUS))
-        val wanted = if (prefs.getString("voice_style", "funny") == "serious") VoiceStyle.SERIOUS else VoiceStyle.FUNNY
-        val chosen = if (warningPlayer.hasStyle(wanted)) wanted else VoiceStyle.FUNNY
-        warningPlayer.style = chosen
-        ui.setStyle(chosen)
-        ui.onStyleChosen { s ->
-            warningPlayer.style = s
-            prefs.edit().putString("voice_style", if (s == VoiceStyle.SERIOUS) "serious" else "funny").apply()
-            warnings.reset()
-            warningPlayer.stopDistanceWarning()
-        }
+        // One calm voice: the recorded styles are the fallback only, so there is no style to pick.
+        ui.setStyleAvailable(false)
+        warningPlayer.style = VoiceStyle.FUNNY
+        ui.setStyle(VoiceStyle.FUNNY)
         ui.onDemo { playUri(demoUri()) }
         ui.onPick {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -274,30 +284,30 @@ class MainActivity : AppCompatActivity() {
         restoreDownload()
         ui.onUpdateLater { ui.hideUpdate() }
         ui.onUpdateInstall { startUpdateInstall() }
-        ui.seek.progress = ProximityController.progressFromSensitivity(controller.sensitivity)
-        ui.setSensitivityText(controller.sensitivity, force = true)
+        ui.seek.progress = ProximityController.progressFromDistance(controller.distanceCm)
+        ui.setDistanceText(controller.distanceCm, force = true)
         ui.seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) {
-                saveSensitivity(ProximityController.sensitivityFromProgress(p))
+                saveDistance(ProximityController.distanceFromProgress(p))
             }
             override fun onStartTrackingTouch(sb: SeekBar) {
                 handler.removeCallbacks(hideRunnable)
                 // Touching the slider makes it the one he is setting: the field commits what he typed, then follows.
-                ui.sensField.clearFocus()
+                ui.distanceField.clearFocus()
             }
             override fun onStopTrackingTouch(sb: SeekBar) { pokeControls(30000) }
         })
-        ui.onSensitivityTyped { text, commit ->
+        ui.onDistanceTyped { text, commit ->
             // Typing takes longer than the auto-hide delay, so keep the controls up while he is in the field.
             handler.removeCallbacks(hideRunnable)
             handler.postDelayed(hideRunnable, 60000)
-            val typed = ProximityController.parseSensitivity(text)
+            val typed = ProximityController.parseDistance(text)
             if (typed == null) {
                 // Not a number yet: leave what he is typing alone, and put the real value back when he stops.
-                if (commit) ui.setSensitivityText(controller.sensitivity, force = true)
+                if (commit) ui.setDistanceText(controller.distanceCm, force = true)
             } else {
-                saveSensitivity(typed)
-                if (commit) ui.setSensitivityText(typed, force = true)
+                saveDistance(typed)
+                if (commit) ui.setDistanceText(typed, force = true)
             }
             if (commit) ui.hideKeyboard()
         }
@@ -386,14 +396,16 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * The one place that writes the setting: the slider, the number field and the saved value can never drift
-     * apart. The value is snapped to a slider stop, saved under the same "sens" key as before.
+     * apart. Whole centimetres, saved under its own key; the alert is re-armed from the new distance at once.
      */
-    private fun saveSensitivity(v: Float) {
-        val s = ProximityController.quantizeSensitivity(v)
-        controller.sensitivity = s
-        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putFloat("sens", s).apply()
-        ui.seek.progress = ProximityController.progressFromSensitivity(s)
-        ui.setSensitivityText(s)
+    private fun saveDistance(v: Float) {
+        val cm = ProximityController.quantizeDistance(v)
+        controller.distanceCm = cm
+        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putFloat(DISTANCE_KEY, cm).apply()
+        ui.seek.progress = ProximityController.progressFromDistance(cm)
+        ui.setDistanceText(cm)
+        ui.setDistanceLabel(cm)
+        controller.reset(); warnings.reset(); proximityCadence.reset()
     }
     private fun pokeControls(ms: Long = 6000) {
         ui.showControls(true); handler.removeCallbacks(hideRunnable); handler.postDelayed(hideRunnable, ms)
@@ -659,10 +671,17 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {}
     }
 
+    /** Says one line in the device's own Arabic voice. False means: fall back to the bundled recording. */
+    private fun speakLine(line: String): Boolean {
+        val speech = spokenWarning ?: return false
+        if (speech.voice != SpeechVoice.ARABIC) return false
+        return speech.speak(line, appSoundSettings.choice)
+    }
+
     /** His line in the device's Arabic voice; the recorded warning when there is no Arabic voice. */
     private fun speakProximity(): Boolean {
         val speech = spokenWarning
-        if (speech != null && speech.speak(warningText)) return true
+        if (speech != null && speech.speak(warningText, appSoundSettings.choice)) return true
         return player?.playProximityAlert(interrupt = true) == true
     }
 
@@ -734,7 +753,7 @@ class MainActivity : AppCompatActivity() {
                 val m = mode
                 // During launch, unknown ages already count as children. Publish an unsafe result
                 // before attempting potentially slow age inference on this frame.
-                val startupFraction = if (launchSafetyPending) faces.maxOfOrNull { it.boundingBox.width().toFloat() / uprightW } else null
+                val startupFraction = if (launchSafetyPending) faces.maxOfOrNull { faceFraction(it.boundingBox, uprightW) } else null
                 if (startupFraction != null && controller.isInitiallyNear(startupFraction)) {
                     val startupState = controller.update(startupFraction, now)
                     runOnUiThread { render(startupState, startupFraction, null, false) }
@@ -746,7 +765,7 @@ class MainActivity : AppCompatActivity() {
                 val sorted = faces.sortedByDescending { it.boundingBox.width() }
                 var classifiedThisFrame = false
                 for ((idx, f) in sorted.withIndex()) {
-                    val frac = f.boundingBox.width().toFloat() / uprightW
+                    val frac = faceFraction(f.boundingBox, uprightW)
                     val id = f.trackingId ?: (-1 - idx)
                     tracker.seen(id, now)
                     if (m == Mode.CHILD_ONLY && !slowGuard.tripped && !classifiedThisFrame && frac >= 0.10f && tracker.due(id, now)) {
@@ -790,7 +809,10 @@ class MainActivity : AppCompatActivity() {
                     val noPerm = blindInfo.state == BlindState.NO_PERMISSION
                     val sound = if (noPerm) AppAlertSound.BLIND_PERMISSION else AppAlertSound.BLIND_COVERED
                     if (appSoundSettings.isEnabled(sound)) runOnUiThread {
-                        if (player?.isBusy != true) player?.playBlind(noPerm)
+                        if (player?.isBusy != true && spokenWarning?.isSpeaking != true) {
+                            val line = if (noPerm) GentleLines.BLIND_PERMISSION else GentleLines.BLIND_COVERED
+                            if (!speakLine(line)) player?.playBlind(noPerm)
+                        }
                     }
                 }
                 val shown = obs.firstOrNull()?.fraction
@@ -824,6 +846,18 @@ class MainActivity : AppCompatActivity() {
         return if (count == 0) 1f else (sum.toFloat() / count) / 255f
     }
 
+    /**
+     * A face box that runs into both sides of the frame is cut off: the real face is wider than the
+     * picture, which is exactly the very-close case the alert exists for. Reading that as the full
+     * frame width keeps a child who fills the camera from reading as merely half the frame - or from
+     * being lost by the detector entirely, which is how a close child used to slip through.
+     */
+    private fun faceFraction(box: android.graphics.Rect, frameWidth: Int): Float {
+        if (frameWidth <= 0) return 0f
+        if (box.left <= 0 && box.right >= frameWidth) return 1f
+        return box.width().toFloat() / frameWidth
+    }
+
     private fun uprightBitmap(proxy: ImageProxy, rot: Int): Bitmap {
         val bmp = proxy.toBitmap()
         if (rot == 0) return bmp
@@ -846,17 +880,18 @@ class MainActivity : AppCompatActivity() {
     private fun render(raw: DimState, frac: Float?, label: String?, lowLight: Boolean) {
         // With the danger screen switched off the alert must not touch the picture at all: no
         // overlay, no dimming, no stop. The voice still warns at the same threshold.
-        val st = proximityAlertSettings.shownState(raw)
+        val st = if (distanceAlertOn) proximityAlertSettings.shownState(raw) else raw.copy(dim = 0f, off = false)
         val interruptsArtwork = PlaybackChrome.Safety.from(st.off, st.dim, lowLight) != PlaybackChrome.Safety.CLEAR
         val wasCovering = artwork != null
         if (interruptsArtwork && wasCovering) dismissArtwork()
         if (st.off && !lastOff) video.pause()
         else if (!st.off && lastOff) video.start()
         lastOff = st.off
-        val closeness = ((raw.smoothed * controller.sensitivity) / 0.5f).coerceIn(0f, 1f)
+        // 1.0 is the distance he set; the spoken line starts at 70% of it, the screen at 100%.
+        val closeness = if (distanceAlertOn) controller.closeness(raw.smoothed).coerceIn(0f, 1f) else 0f
         val now = android.os.SystemClock.uptimeMillis()
-        val proximityVoiceEnabled = proximityAlertSettings.enabled && proximityAlertSettings.mode.playsVoice &&
-            appSoundSettings.isEnabled(AppAlertSound.PROXIMITY)
+        val proximityVoiceEnabled = distanceAlertOn && proximityAlertSettings.enabled &&
+            proximityAlertSettings.mode.playsVoice
         val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
         val speech = spokenWarning
         val voiceBusy = player?.isBusy == true || speech?.isSpeaking == true
@@ -865,23 +900,28 @@ class MainActivity : AppCompatActivity() {
         if (!proximityActive) { player?.stopProximityAlert(); speech?.stop() }
 
         val counts = player?.counts() ?: emptyMap()
+        // The staged distance lines are part of the alert itself; the rest keep their own switches.
         val eventEnabledCounts = counts.filter { (clip, _) ->
             val group = when (clip) {
-                VoiceWarnings.Clip.CALM -> AppAlertSound.CALM
-                VoiceWarnings.Clip.STRONG -> AppAlertSound.STRONG
+                VoiceWarnings.Clip.CALM, VoiceWarnings.Clip.STRONG -> null
                 VoiceWarnings.Clip.COUNTDOWN -> AppAlertSound.COUNTDOWN
                 VoiceWarnings.Clip.OFF -> AppAlertSound.OFF
                 VoiceWarnings.Clip.PRAISE -> AppAlertSound.PRAISE
                 VoiceWarnings.Clip.NONE -> null
             }
-            group != null && appSoundSettings.isEnabled(group)
+            group == null || appSoundSettings.isEnabled(group)
         }
         val decision = warnings.onUpdate(closeness, st.off, now, eventEnabledCounts)
-        if (decision.clip != VoiceWarnings.Clip.NONE && !robotStartsNow && player?.isBusy != true) {
-            player?.play(decision.clip, decision.slot)
+        if (decision.clip != VoiceWarnings.Clip.NONE && !robotStartsNow && voiceBusy.not()) {
+            // The device's calm Arabic voice says the line; the bundled recording is only the fallback
+            // for a device with no Arabic voice, so nothing harsh is heard on a device that has one.
+            val line = GentleLines.forClip(decision.clip, appSoundSettings.choice)
+            if (line == null || !speakLine(line)) player?.play(decision.clip, decision.slot)
         }
-        // Backed off (or an event was switched off): stop the current legacy distance warning.
-        else if (closeness < warnings.clearBelow || !eventEnabledCounts.values.any { it > 0 }) player?.stopDistanceWarning()
+        // Backed off (or an event was switched off): stop whatever distance line is still playing.
+        else if (closeness < warnings.clearBelow || !eventEnabledCounts.values.any { it > 0 }) {
+            player?.stopDistanceWarning(); spokenWarning?.stop()
+        }
 
         val dangerScreen = proximityAlertSettings.showsDangerScreen
         ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
@@ -897,11 +937,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        /** Normalized to the existing 0.50 raw screen cutoff: robot voice at 70%, danger screen at 100%. */
+        /** The spoken line starts at 70% of the distance he set; the danger screen at 100% of it. */
         const val PROXIMITY_WARNING_THRESHOLD = 0.70f
         const val PROXIMITY_ENABLED_NOTICE = "إنذار القرب اتفعّل، تقدر تقفله من الإعدادات"
-        /** The one alert sound he chose; absent means the first sound. */
-        private const val SOUND_CHOICE_KEY = "sound_choice"
+        /** The distance in centimetres at which the alert fires. */
+        internal const val DISTANCE_KEY = "alert_distance_cm"
+        /** The distance alert's own switch, independent of the danger screen and the master switch. */
+        internal const val DISTANCE_ON_KEY = "distance_alert_enabled"
+        /** The voice every alert is said in: soft (the default) or firm. */
+        internal const val VOICE_TONE_KEY = "voice_tone"
         /** versionCode whose changelog has already been shown by itself. */
         private const val CHANGELOG_SEEN_KEY = "changelog_seen_code"
         private const val PROXIMITY_NOTICE_SHOWN_KEY = "proximity_alert_notice_shown"

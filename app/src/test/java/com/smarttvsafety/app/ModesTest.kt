@@ -26,7 +26,8 @@ class ModesTest {
     @Test fun childModeEndToEndChildTurnsOff() {
         val c = ProximityController()
         var t = 1000L; var last = DimState(0f, false, 0f)
-        repeat(40) { last = c.update(ModeSelector.pick(Mode.CHILD_ONLY, listOf(child)), t); t += 100 }
+        val closeChild = FaceObs(1, ProximityController.faceFractionForDistance(14f), 0.9f)
+        repeat(40) { last = c.update(ModeSelector.pick(Mode.CHILD_ONLY, listOf(closeChild)), t); t += 100 }
         assertTrue(last.off)
     }
 

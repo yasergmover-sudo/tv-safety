@@ -41,6 +41,24 @@ class ScreenshotTest {
         s.showUpdate("0.4.2", "اسم جديد Smart TV Safety وإصلاح الموديل البطيء", "هيطلب منك أندرويد تسمح بالتثبيت من التطبيق ده مرة واحدة")
         paparazzi.snapshot(s.root)
     }
+    @Test fun dangerScreenShowsAWarningTriangle() = paparazzi.snapshot(
+        ui(Mode.CHILD_ONLY, UiState(1f, true, 15, true, "طفل (91%)", 1f, danger = true))
+    )
+
+    @Test fun distanceControlInSettings() {
+        val s = plainUi()
+        s.setMode(Mode.ALL); s.render(UiState(0f, false, 15, true, null, 0.2f), animate = false)
+        s.onSettingsToggle()
+        paparazzi.snapshot(layoutScrolled(s, "distance-heading"))
+    }
+
+    @Test fun gentleVoiceInSettings() {
+        val s = plainUi()
+        s.setMode(Mode.ALL); s.render(UiState(0f, false, 15, true, null, 0.2f), animate = false)
+        s.onSettingsToggle()
+        paparazzi.snapshot(layoutScrolled(s, "voice-heading"))
+    }
+
     @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
     @Test fun menu() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0f, false, 58, true, "طفل (87%)", 0.4f), menu = true))
 
@@ -76,21 +94,6 @@ class ScreenshotTest {
             assertEquals(state.label, status.text.toString())
             assertEquals(if (state == CheckStatus.IDLE) View.GONE else View.VISIBLE, status.visibility)
         }
-    }
-
-    @Test fun settingsWithVoiceStyle() {
-        val ctx = paparazzi.context
-        val fakeVideo = View(ctx).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
-            )
-        }
-        val s = ScreenUi(ctx, fakeVideo)
-        s.setMode(Mode.ALL); s.render(UiState(0f, false, null, false, null, 0f), animate = false)
-        s.setStyleAvailable(true); s.setStyle(VoiceStyle.SERIOUS)
-        s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
     }
 
     @Test fun proximityAlertSettings() {
@@ -140,6 +143,20 @@ class ScreenshotTest {
         s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
         s.render(UiState(dim = 1f, off = true, hasFace = true, closeness = 1f, danger = true), animate = false)
         paparazzi.snapshot(s.root)
+    }
+
+
+    /** Paparazzi lays out during snapshot, so the list is laid out here first and then scrolled. */
+    private fun layoutScrolled(s: ScreenUi, tag: String): View {
+        val root = s.root
+        val dm = paparazzi.context.resources.displayMetrics
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+        s.scrollSettingsTo(tag)
+        return root
     }
 
     private fun changelogRelease(): ChangelogRelease {

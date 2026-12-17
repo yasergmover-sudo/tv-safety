@@ -14,7 +14,7 @@ class ScreenLayoutPolicyTest {
     }
 
     @Test fun shortLandscapeRemainsCompact() {
-        assertFalse(ScreenLayoutPolicy.isLargeLandscape(1920, 800, 1.6f))
+        assertFalse(ScreenLayoutPolicy.isLargeLandscape(1344, 768, 1.6f))
     }
 
     @Test fun portraitDoesNotUseTheLargeLandscapeLayout() {

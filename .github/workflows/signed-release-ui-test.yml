@@ -9,6 +9,11 @@ on:
       - scripts/signed_release_ui_test.py
       - scripts/verify_signed_release_apk.py
       - scripts/test-fixtures/**
+      - app/**
+      - build.gradle
+      - settings.gradle
+      - gradlew
+      - gradle/**
 
 permissions:
   contents: read
@@ -106,7 +111,35 @@ jobs:
           } >> "$GITHUB_ENV"
           python3 scripts/verify_signed_release_apk.py
 
-      - name: Run black-box UI test on the signed release
+      - name: Build and sign the PR candidate for UI validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/fetch_model.sh
+          ./gradlew --no-daemon :app:assembleRelease
+          unsigned_apk="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release-unsigned.apk"
+          aligned_apk="$RUNNER_TEMP/candidate-ui-aligned.apk"
+          candidate_apk="$RUNNER_TEMP/candidate-ui-signed.apk"
+          keystore="$RUNNER_TEMP/candidate-ui-test.jks"
+          test_password='temporary-ci-only-password'
+          test -s "$unsigned_apk"
+          keytool -genkeypair -noprompt -keystore "$keystore" -storepass "$test_password" \
+            -keypass "$test_password" -alias candidate-ui -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Smart TV CI UI Test"
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -f -p 4 "$unsigned_apk" "$aligned_apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks "$keystore" --ks-key-alias candidate-ui \
+            --ks-pass "pass:$test_password" --key-pass "pass:$test_password" --out "$candidate_apk" "$aligned_apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$candidate_apk"
+          candidate_version="$( "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "$candidate_apk" \
+            | sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" )"
+          test -n "$candidate_version"
+          {
+            echo "CANDIDATE_APK_PATH=$candidate_apk"
+            echo "CANDIDATE_VERSION=$candidate_version"
+          } >> "$GITHUB_ENV"
+          echo "Built PR candidate APK version $candidate_version and signed it with a disposable CI-only key."
+
+      - name: Test published release launch and PR candidate UI
         shell: bash
         run: python3 scripts/signed_release_ui_test.py
 

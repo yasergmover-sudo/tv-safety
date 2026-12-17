@@ -117,11 +117,10 @@ def node_matches(node: ET.Element, label: str) -> bool:
 
 
 def screen_size() -> tuple[int, int]:
-    result = adb("shell", "wm", "size")
-    matches = re.findall(r"(\d+)x(\d+)", result)
-    if not matches:
-        raise TestFailure(f"could not parse emulator screen size: {result}")
-    return tuple(map(int, matches[-1]))
+    # This AVD is created with the fixed 1080x1920 portrait skin. Avoid querying
+    # WindowManager over adb: on TCG-only runners that service can stall even while
+    # the emulator is still rendering frames, making a read-only size check fatal.
+    return (1080, 1920)
 
 
 def scroll_settings(root: ET.Element | None = None, *, toward_bottom: bool = True) -> None:
@@ -253,20 +252,23 @@ def ensure_controls_visible() -> None:
     # the normal background-tap handler can reveal and retain the chrome for this test.
     width, height = screen_size()
     x, y = width // 2, height // 2
-    stop_taps = threading.Event()
-
-    def keep_controls_requested() -> None:
-        while not stop_taps.is_set():
-            adb("shell", "input", "tap", str(x), str(y), check=False, timeout=10)
-            stop_taps.wait(2.0)
-
-    tap_thread = threading.Thread(target=keep_controls_requested, name="keep-ui-controls-visible", daemon=True)
-    tap_thread.start()
+    # Keep the controls awake through one persistent adb shell instead of
+    # spawning a new adb client every two seconds. Concurrent adb clients were
+    # saturating the unaccelerated TCG emulator and occasionally timing out.
+    tap_process = subprocess.Popen(
+        [str(ADB), "shell", f"while true; do input tap {x} {y}; sleep 2; done"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
     try:
-        wait_for_text("الإعدادات والوضع", timeout=60)
+        time.sleep(0.5)
+        wait_for_text("الإعدادات والوضع", timeout=90)
     finally:
-        stop_taps.set()
-        tap_thread.join(timeout=3)
+        tap_process.terminate()
+        try:
+            tap_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            tap_process.kill()
+            tap_process.wait(timeout=5)
 
 
 def click_switch(label: str, expected: bool, *, toward_bottom: bool = True) -> None:

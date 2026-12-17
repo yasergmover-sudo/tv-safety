@@ -204,11 +204,16 @@ class MainActivity : AppCompatActivity() {
             appSoundSettings = appSoundSettings.withEnabled(sound, enabled)
             prefs.edit().putBoolean("sound_group_${sound.preferenceKey}", enabled).apply()
             if (!enabled) {
-                warnings.reset()
-                // The line switched off stops at once; the others keep speaking.
+                // Stop only the recording/TTS belonging to this switch; distance and camera cadence stay intact.
                 when (sound) {
-                    AppAlertSound.OFF -> spokenWarning?.stopTag(LineKind.SCREEN_OFF.tag)
-                    AppAlertSound.PRAISE -> spokenWarning?.stopTag(LineKind.COURTESY.tag)
+                    AppAlertSound.OFF -> {
+                        spokenWarning?.stopTag(LineKind.SCREEN_OFF.tag)
+                        player?.stopScreenOffWarning()
+                    }
+                    AppAlertSound.PRAISE -> {
+                        spokenWarning?.stopTag(LineKind.COURTESY.tag)
+                        player?.stopCourtesyWarning()
+                    }
                     else -> Unit
                 }
             }
@@ -1114,7 +1119,18 @@ class MainActivity : AppCompatActivity() {
         if (granted != hasCamPerm) {
             hasCamPerm = granted
             blindWatch.reset()
-            if (granted) blind = BlindState.CLEAR
+            if (granted) {
+                blind = BlindState.CLEAR
+                startCamera()
+            } else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val state = blindWatch.update(null, false, false, now)
+                blind = state.state
+                if (appSoundSettings.isEnabled(AppAlertSound.BLIND_PERMISSION)) {
+                    say(LineKind.BLIND, GentleLines.BLIND_PERMISSION) { player?.playBlind(true) == true }
+                }
+                updateStatusNotice("إذن الكاميرا متوقف. التطبيق مش شايف.")
+            }
         }
     }
 

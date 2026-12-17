@@ -43,11 +43,10 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         VoiceWarnings.Clip.OFF to Pool(
             intArrayOf(R.raw.w_f3_a, R.raw.w_f3_b, R.raw.w_f3_c, R.raw.w_f3_d, R.raw.w_f3_e),
             longArrayOf(2145L, 2553L, 1732L, 2394L, 2894L)),
-        VoiceWarnings.Clip.COUNTDOWN to Pool(intArrayOf(R.raw.w_cd), longArrayOf(5000L)),
         VoiceWarnings.Clip.PRAISE to Pool(intArrayOf(R.raw.w_pr), longArrayOf(1754L)),
     )
 
-    /** The serious set. The countdown and the praise line are shared: they work in either voice. */
+    /** The serious set. The praise line is shared: it works in either voice. */
     private val serious: Map<VoiceWarnings.Clip, Pool> = mapOf(
         VoiceWarnings.Clip.CALM to Pool(
             intArrayOf(R.raw.w_s1_a, R.raw.w_s1_b, R.raw.w_s1_c, R.raw.w_s1_d, R.raw.w_s1_e),
@@ -58,7 +57,6 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         VoiceWarnings.Clip.OFF to Pool(
             intArrayOf(R.raw.w_s3_a, R.raw.w_s3_b, R.raw.w_s3_c, R.raw.w_s3_d, R.raw.w_s3_e),
             longArrayOf(2099L, 2039L, 2525L, 1932L, 2158L)),
-        VoiceWarnings.Clip.COUNTDOWN to Pool(intArrayOf(R.raw.w_cd), longArrayOf(5000L)),
         VoiceWarnings.Clip.PRAISE to Pool(intArrayOf(R.raw.w_pr), longArrayOf(1754L)),
     )
 

@@ -7,6 +7,7 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -148,9 +149,11 @@ class UpdateUiTest {
             assertTrue((toggle as android.widget.Switch).isChecked)
             assertFalse(toggle.isHapticFeedbackEnabled)
         }
-        val countdown = s.root.findViewWithTag<android.widget.Switch>("sound-switch-countdown")
-        countdown.isChecked = false
-        assertEquals(listOf(AppAlertSound.COUNTDOWN to false), changes)
+        val screenOff = s.root.findViewWithTag<android.widget.Switch>("sound-switch-off")
+        screenOff.isChecked = false
+        assertEquals(listOf(AppAlertSound.OFF to false), changes)
+        // The countdown's switch was removed with the countdown itself.
+        assertNull(s.root.findViewWithTag<View>("sound-switch-countdown"))
         assertFalse(s.root.findViewWithTag<View>("update-check-button").isHapticFeedbackEnabled)
     }
 

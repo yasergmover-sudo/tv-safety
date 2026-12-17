@@ -2,13 +2,14 @@ package com.smarttvsafety.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
 class VoiceWarningsTest {
     private val one = mapOf(
         VoiceWarnings.Clip.CALM to 5, VoiceWarnings.Clip.STRONG to 5,
-        VoiceWarnings.Clip.COUNTDOWN to 1, VoiceWarnings.Clip.OFF to 5, VoiceWarnings.Clip.PRAISE to 1,
+        VoiceWarnings.Clip.OFF to 5, VoiceWarnings.Clip.PRAISE to 1,
     )
 
     private fun w(gap: Long = 7000L, seed: Int = 1) = VoiceWarnings(enabled = true, minGapMs = gap, random = Random(seed))
@@ -50,17 +51,24 @@ class VoiceWarningsTest {
         val v = w()
         assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 0L, one).clip)
         assertEquals(VoiceWarnings.Clip.STRONG, v.onUpdate(0.45f, false, 1200L, one).clip)
-        assertEquals(VoiceWarnings.Clip.COUNTDOWN, v.onUpdate(0.47f, false, 1500L, one).clip)
+        // Nothing is said between the strong line and the screen closing: there is no countdown.
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.47f, false, 1500L, one).clip)
         assertEquals(VoiceWarnings.Clip.OFF, v.onUpdate(0.50f, true, 1800L, one).clip)
     }
 
-    @Test fun countdownPlaysOncePerApproach() {
+    @Test fun nothingCountsDownBeforeTheScreenCloses() {
         val v = w()
-        assertEquals(VoiceWarnings.Clip.COUNTDOWN, v.onUpdate(0.47f, false, 0L, one).clip)
+        // The closest frame that is not yet off gets the strong line and then nothing.
+        assertEquals(VoiceWarnings.Clip.STRONG, v.onUpdate(0.47f, false, 0L, one).clip)
         assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.48f, false, 500L, one).clip)
-        // Backs right off: a praise line, and the countdown is available again.
+        assertEquals(VoiceWarnings.Clip.NONE, v.onUpdate(0.49f, false, 900L, one).clip)
+        // Backs right off: a praise line, then the calm line again.
         assertEquals(VoiceWarnings.Clip.PRAISE, v.onUpdate(0.1f, false, 1000L, one).clip)
-        assertEquals(VoiceWarnings.Clip.COUNTDOWN, v.onUpdate(0.47f, false, 1100L, one).clip)
+        assertEquals(VoiceWarnings.Clip.CALM, v.onUpdate(0.36f, false, 20000L, one).clip)
+    }
+
+    @Test fun thereIsNoCountdownClipAtAll() {
+        assertTrue(VoiceWarnings.Clip.values().none { it.name.contains("COUNT") })
     }
 
     @Test fun backingOffPraisesOnce() {

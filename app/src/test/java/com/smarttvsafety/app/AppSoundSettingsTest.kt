@@ -15,19 +15,18 @@ class AppSoundSettingsTest {
     }
 
     @Test fun oneSwitchNeverSilencesAnother() {
-        val muted = AppSoundSettings().withEnabled(AppAlertSound.COUNTDOWN, false)
-        assertFalse(muted.isEnabled(AppAlertSound.COUNTDOWN))
-        assertTrue(muted.isEnabled(AppAlertSound.OFF))
+        val muted = AppSoundSettings().withEnabled(AppAlertSound.OFF, false)
+        assertFalse(muted.isEnabled(AppAlertSound.OFF))
         assertTrue(muted.isEnabled(AppAlertSound.PRAISE))
         assertTrue(muted.isEnabled(AppAlertSound.BLIND_COVERED))
         assertTrue(muted.isEnabled(AppAlertSound.BLIND_PERMISSION))
-        assertEquals(AppSoundSettings(), muted.withEnabled(AppAlertSound.COUNTDOWN, true))
+        assertEquals(AppSoundSettings(), muted.withEnabled(AppAlertSound.OFF, true))
     }
 
     @Test fun theSavedSwitchesAreRestored() {
         val restored = AppSoundSettings.fromPreference(null) { it != AppAlertSound.PRAISE }
         assertFalse(restored.isEnabled(AppAlertSound.PRAISE))
-        assertTrue(restored.isEnabled(AppAlertSound.COUNTDOWN))
+        assertTrue(restored.isEnabled(AppAlertSound.OFF))
         assertTrue(restored.isEnabled(AppAlertSound.BLIND_COVERED))
     }
 
@@ -59,11 +58,19 @@ class AppSoundSettingsTest {
         }
     }
 
+    @Test fun theCountdownIsGoneCompletely() {
+        // No switch, no line, no clip: the counting was removed, not defaulted off.
+        assertTrue(AppAlertSound.ALL.none { it.preferenceKey == "countdown" })
+        assertTrue(AppAlertSound.ALL.none { it.label.contains("العد") })
+        assertEquals(setOf("off", "praise", "camera_covered", "camera_permission"),
+            AppAlertSound.ALL.map { it.preferenceKey }.toSet())
+    }
+
     @Test fun everyLineHasGentleArabicWords() {
         for (sound in AppAlertSound.ALL) {
             assertTrue(sound.label.any { it in '\u0600'..'\u06FF' })
         }
-        for (clip in listOf(VoiceWarnings.Clip.CALM, VoiceWarnings.Clip.STRONG, VoiceWarnings.Clip.COUNTDOWN,
+        for (clip in listOf(VoiceWarnings.Clip.CALM, VoiceWarnings.Clip.STRONG,
             VoiceWarnings.Clip.OFF, VoiceWarnings.Clip.PRAISE)) {
             val line = GentleLines.forClip(clip)
             assertTrue("$clip has no line", line != null && line.isNotBlank())

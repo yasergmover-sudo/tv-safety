@@ -64,7 +64,6 @@ fun ProximityAlertSettings.shownState(st: DimState): DimState = st.copy(
  * always said while the alert is on.
  */
 enum class AppAlertSound(val preferenceKey: String, val label: String, val explanation: String) {
-    COUNTDOWN("countdown", "العد التنازلي", "بيعد من ٣ لـ ١ قبل ما الشاشة تقفل، عشان الطفل يلحق يبعد."),
     OFF("off", "جملة إغلاق الشاشة", "بيقول جملة قصيرة لما الشاشة تقفل خالص."),
     PRAISE("praise", "التشجيع", "بيقول كلمة حلوة لما الطفل يبعد وترجع الصورة زي ما كانت."),
     BLIND_COVERED("camera_covered", "تنبيه الكاميرا المتغطية", "بيقولك إن حاجة سادة الكاميرا، فالتطبيق مش شايف اللي قدام الشاشة."),

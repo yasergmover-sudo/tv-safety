@@ -188,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             ui.render(UiState(), animate = false)
             pokeControls(30000)
         }
-        // The countdown, screen-off, praise and camera alerts keep their own independent switches.
+        // The screen-off, praise and camera alerts keep their own independent switches.
         ui.onAppSoundToggled { sound, enabled ->
             appSoundSettings = appSoundSettings.withEnabled(sound, enabled)
             prefs.edit().putBoolean("sound_group_${sound.preferenceKey}", enabled).apply()
@@ -968,7 +968,6 @@ class MainActivity : AppCompatActivity() {
         val eventEnabledCounts = counts.filter { (clip, _) ->
             val group = when (clip) {
                 VoiceWarnings.Clip.CALM, VoiceWarnings.Clip.STRONG -> null
-                VoiceWarnings.Clip.COUNTDOWN -> AppAlertSound.COUNTDOWN
                 VoiceWarnings.Clip.OFF -> AppAlertSound.OFF
                 VoiceWarnings.Clip.PRAISE -> AppAlertSound.PRAISE
                 VoiceWarnings.Clip.NONE -> null

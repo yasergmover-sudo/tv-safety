@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.20 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.21 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -22,9 +22,9 @@ Android 8.0+ · front camera · landscape tablet or phone
 - **Distance dimming.** The front camera measures how wide the largest face is; the screen dims as it grows
   and turns off when the child is very close. Nothing else is measured.
 - **Two modes.** Everyone, or children only, where an on-device age model decides who counts.
-- **Spoken warnings.** Every alert line is spoken in one of two calm voices, in three stages, with a countdown
-  before the screen turns off and a praise line when the child backs away. Each alert group has its own switch.
-  The bundled recordings are the fallback for a device with no Arabic voice.
+- **Spoken warnings.** Every alert line is spoken in one of two calm voices, in three stages, and a praise line
+  when the child backs away. Each alert group has its own switch. Nothing counts down before the screen turns
+  off. The bundled recordings are the fallback for a device with no Arabic voice.
 - **Proximity warning. On by default.** The voice asks the child to step back at 70% of the alert distance; if they
   continue toward the screen, a black screen shows a large red warning triangle. Both thresholds follow the
   distance you set. The alert and its voice start enabled; turn either off in settings. When the child crosses the
@@ -32,8 +32,8 @@ Android 8.0+ · front camera · landscape tablet or phone
   A one-time first-launch notice says the proximity alert is on and points to settings. Choose screen only, voice
   only, or both. The video audio ducks while a warning plays and returns afterward. A manual sound-test button is
   included.
-- **Sound switches.** Independently control the countdown, the screen-off line, the praise line, the
-  camera-covered alert and the missing-camera-permission alert. Every line is spoken in the voice you choose.
+- **Sound switches.** Independently control the screen-off line, the praise line, the camera-covered alert
+  and the missing-camera-permission alert. Every line is spoken in the voice you choose.
 - **Camera-covered alert.** If the lens is covered or the camera permission is gone, the app says so out loud
   and shows it on screen, instead of looking like it is protecting a screen it cannot see.
 - **Low-light warning.** In a dark room where the camera cannot see, a small amber chip says the protection
@@ -147,7 +147,7 @@ latest release and to download it; `CAMERA` and `REQUEST_INSTALL_PACKAGES` cover
 - Distance is estimated from face size, age from a model. Both are approximations.
 - Local unit tests and Paparazzi UI renders pass. The main-branch CI workflow runs an Android 8.0 (API 26)
   emulator install-and-launch check. No real TV test has been done.
-- The spoken warnings, countdown, camera-covered detection, and proximity audio behavior are reasoned and unit
+- The spoken warnings, camera-covered detection, and proximity audio behavior are reasoned and unit
   tested, not verified on a physical TV.
 - The device voice (TextToSpeech in Arabic) and the automatic installer opening at 100% are written against
   the Android APIs and covered by the UI and unit tests, but they need one real run on his tablet to be

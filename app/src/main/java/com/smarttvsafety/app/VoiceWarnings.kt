@@ -17,12 +17,11 @@ class VoiceWarnings(
     var enabled: Boolean = true,
     var calmAt: Float = 0.34f,
     var strongAt: Float = 0.44f,
-    var countdownAt: Float = 0.46f,
     var clearBelow: Float = 0.30f,
     var minGapMs: Long = 7000L,
     private val random: Random = Random.Default,
 ) {
-    enum class Clip { NONE, CALM, STRONG, COUNTDOWN, OFF, PRAISE }
+    enum class Clip { NONE, CALM, STRONG, OFF, PRAISE }
 
     /** [slot] indexes the pool for [clip]; -1 means nothing to play. */
     data class Decision(val clip: Clip = Clip.NONE, val slot: Int = -1)
@@ -30,9 +29,8 @@ class VoiceWarnings(
     private var last = Clip.NONE
     private var lastMs = Long.MIN_VALUE
     private val lastSlot = HashMap<Clip, Int>()
-    private var countedDown = false
 
-    fun reset() { last = Clip.NONE; lastMs = Long.MIN_VALUE; countedDown = false }
+    fun reset() { last = Clip.NONE; lastMs = Long.MIN_VALUE }
 
     /**
      * @param counts how many clips each pool holds, so the picker knows what it can choose from.
@@ -49,10 +47,6 @@ class VoiceWarnings(
         if (off) {
             if (last == Clip.OFF) return Decision()   // once per screen-off episode
             return emit(Clip.OFF, nowMs, counts)
-        }
-        if (closeness >= countdownAt && !countedDown) {
-            countedDown = true
-            return emit(Clip.COUNTDOWN, nowMs, counts)
         }
         val target = when {
             closeness >= strongAt -> Clip.STRONG

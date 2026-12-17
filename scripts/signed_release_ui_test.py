@@ -26,7 +26,6 @@ GROUPS = [
     ("PROXIMITY", "proximity", "الإنذار الروبوت"),
     ("CALM", "calm", "تحذير قريب"),
     ("STRONG", "strong", "تحذير أقوى"),
-    ("COUNTDOWN", "countdown", "العد التنازلي"),
     ("OFF", "off", "صوت الشاشة السوداء"),
     ("PRAISE", "praise", "تشجيع عند الابتعاد"),
     ("BLIND_COVERED", "camera_covered", "الكاميرا متغطية"),

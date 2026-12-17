@@ -35,8 +35,6 @@ object GentleLines {
     const val CALM = WarningText.DEFAULT
     /** Still too close: one step back, asked plainly. */
     const val STRONG = "قربت أوي من الشاشة، ارجع خطوة لورا"
-    /** The last three seconds before the screen closes. */
-    const val COUNTDOWN = "ثلاثة، اتنين، واحد"
     /** The screen is closing now, and it comes back. */
     const val OFF = "الشاشة هتقفل شوية لحد ما تبعد"
     /** He backed off. */
@@ -54,7 +52,6 @@ object GentleLines {
     fun forClip(clip: VoiceWarnings.Clip, tone: VoiceTone = VoiceTone.SOFT): String? = when (clip) {
         VoiceWarnings.Clip.CALM -> CALM
         VoiceWarnings.Clip.STRONG -> if (tone == VoiceTone.FIRM) STRONG_FIRM else STRONG
-        VoiceWarnings.Clip.COUNTDOWN -> COUNTDOWN
         VoiceWarnings.Clip.OFF -> if (tone == VoiceTone.FIRM) OFF_FIRM else OFF
         VoiceWarnings.Clip.PRAISE -> PRAISE
         VoiceWarnings.Clip.NONE -> null

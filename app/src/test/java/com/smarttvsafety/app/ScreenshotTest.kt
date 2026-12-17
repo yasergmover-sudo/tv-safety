@@ -159,10 +159,13 @@ class ScreenshotTest {
         return root
     }
 
+    /** The entry for the version being built, so the render follows the release instead of a fixed one. */
     private fun changelogRelease(): ChangelogRelease {
         val file = listOf(File("src/main/assets/changelog.json"), File("app/src/main/assets/changelog.json"))
             .first { it.isFile }
-        return Changelog.parse(file.readText()).getValue(23)
+        val gradle = listOf(File("build.gradle"), File("app/build.gradle")).first { it.isFile }
+        val code = Regex("""versionCode\s+(\d+)""").find(gradle.readText())!!.groupValues[1].toInt()
+        return Changelog.parse(file.readText()).getValue(code)
     }
 
     private fun plainUi(): ScreenUi {
@@ -187,19 +190,19 @@ class ScreenshotTest {
 
     @Test fun updateDownload() {
         val s = plainUi()
-        s.showUpdateProgress(UpdateProgressUi.Downloading("0.4.17", 47L * 1024 * 1024, 100L * 1024 * 1024, 2_400_000L))
+        s.showUpdateProgress(UpdateProgressUi.Downloading("0.4.22", 47L * 1024 * 1024, 100L * 1024 * 1024, 2_400_000L))
         paparazzi.snapshot(s.root)
     }
 
     @Test fun updateDownloadDone() {
         val s = plainUi()
-        s.showUpdateProgress(UpdateProgressUi.Ready("0.4.17"))
+        s.showUpdateProgress(UpdateProgressUi.Ready("0.4.22"))
         paparazzi.snapshot(s.root)
     }
 
     @Test fun updateDownloadFailed() {
         val s = plainUi()
-        s.showUpdateProgress(UpdateProgressUi.Failed("0.4.17", DownloadFailure.NETWORK))
+        s.showUpdateProgress(UpdateProgressUi.Failed("0.4.22", DownloadFailure.NETWORK))
         paparazzi.snapshot(s.root)
     }
 

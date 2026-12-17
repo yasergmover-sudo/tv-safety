@@ -142,6 +142,7 @@ jobs:
       - name: Sign all APKs and verify signing continuity and ABI payloads
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
           EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
@@ -160,11 +161,46 @@ jobs:
           unset KEYSTORE_B64
 
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          baseline_url="https://github.com/$GITHUB_REPOSITORY/releases/download/v0.4.9/SmartTVSafety-0.4.9-universal.apk"
-          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-0.4.9.apk"
-          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-0.4.9.apk" | sed -n '1p')"
-          [[ "$baseline_package" == "package: name='com.yasser.tvdim' versionCode='14' versionName='0.4.9'"* ]]
-          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-0.4.9.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          # Use the latest published stable release as the signing-continuity baseline.
+          # This avoids depending on an old release asset that may have been removed.
+          if ! baseline_release="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"; then
+            echo "::error::Could not retrieve the latest published stable release for signing verification."
+            exit 1
+          fi
+          baseline_tag="$(jq -r '.tag_name // empty' <<< "$baseline_release")"
+          baseline_version="${baseline_tag#v}"
+          baseline_asset_count="$(jq '[.assets[] | select(.name | endswith("-universal.apk"))] | length' <<< "$baseline_release")"
+          [[ "$baseline_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::Unexpected latest stable release tag: $baseline_tag"
+            exit 1
+          }
+          [[ "$baseline_asset_count" == "1" ]] || {
+            echo "::error::Expected exactly one universal APK in latest release $baseline_tag; found $baseline_asset_count"
+            exit 1
+          }
+          baseline_asset_name="$(jq -r '[.assets[] | select(.name | endswith("-universal.apk"))][0].name' <<< "$baseline_release")"
+          baseline_url="$(jq -r --arg name "$baseline_asset_name" '.assets[] | select(.name == $name) | .browser_download_url' <<< "$baseline_release")"
+          [[ "$baseline_asset_name" == "SmartTVSafety-$baseline_version-universal.apk" && -n "$baseline_url" ]] || {
+            echo "::error::Latest release $baseline_tag has an unexpected universal APK asset: $baseline_asset_name"
+            exit 1
+          }
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-universal.apk"
+          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-universal.apk" | sed -n '1p')"
+          [[ "$baseline_package" == "package: name='com.yasser.tvdim' "* ]] || {
+            echo "::error::Latest release APK has an unexpected Android package: $baseline_package"
+            exit 1
+          }
+          baseline_version_code="$(sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p" <<< "$baseline_package")"
+          baseline_version_name="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$baseline_package")"
+          [[ "$baseline_version_name" == "$baseline_version" && "$baseline_version_code" =~ ^[0-9]+$ ]] || {
+            echo "::error::Latest release tag and APK metadata do not match: $baseline_tag / $baseline_package"
+            exit 1
+          }
+          (( baseline_version_code < VERSION_CODE )) || {
+            echo "::error::Signing baseline versionCode $baseline_version_code is not older than candidate $VERSION_CODE"
+            exit 1
+          }
+          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-universal.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$baseline_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
 
           mkdir -p signed

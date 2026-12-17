@@ -283,3 +283,21 @@ jobs:
             echo "- تم تنزيل وفحص ملفات APK الأربعة: اسم الحزمة، الإصدار، شهادة التوقيع، المحاذاة وبصمات SHA-256."
             echo "- تم فحص المعماريات قبل التوقيع: ARM32 وARM64 وx86_64 والنسخة الشاملة."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The app reads «(versionCode N)» out of the latest release body to decide whether a newer build
+      # exists. That line was lost once when the body was rewritten by hand, and every install's
+      # «افحص التحديثات دلوقتي» failed from then on. Publishing with a body that cannot be parsed must
+      # fail the run, not ship quietly.
+      - name: Verify the published release body still carries the versionCode line
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')"
+          expected="(versionCode $VERSION_CODE)"
+          if ! printf '%s\n' "$body" | grep -F -- "$expected" >/dev/null; then
+            echo "::error::The published release body does not contain «$expected», so the app's updater cannot read the version. Fix the release body; do not ship a release whose body the app cannot parse."
+            exit 1
+          fi
+          echo "PASS: the published release body carries «$expected»."

@@ -70,7 +70,8 @@ jobs:
             echo 'KVM is available.'
           else
             echo 'EMULATOR_ACCEL=off' >> "$GITHUB_ENV"
-            echo 'KVM is unavailable; use the emulator software-acceleration fallback.'
+            echo 'ANDROID_I_WANT_MY_TCG=yes' >> "$GITHUB_ENV"
+            echo 'KVM is unavailable; explicitly enable the emulator TCG software-acceleration fallback.'
           fi
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/signed-release-avd" >> "$GITHUB_ENV"
           echo 'ANDROID_AVD_HOME is isolated under RUNNER_TEMP.'

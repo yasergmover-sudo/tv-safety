@@ -42,7 +42,13 @@ class MainActivity : AppCompatActivity() {
     private val blindWatch = BlindWatch()
     @Volatile private var blind = BlindState.CLEAR
     @Volatile private var hasCamPerm = false
-    private val executor = Executors.newSingleThreadExecutor()
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+    /**
+     * The executor the camera and ML Kit are handed. Their results can arrive after this activity is
+     * gone, and a task that can no longer be run is dropped instead of crashing the app with a
+     * RejectedExecutionException. A cancelled frame is fine; a crash is not.
+     */
+    private val executor = DroppingExecutor(analysisExecutor)
     private val detector by lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder().enableTracking()
@@ -505,8 +511,9 @@ class MainActivity : AppCompatActivity() {
             ui.setCheckStatus(CheckStatus.CHECKING)
         }
         if (checkRequest != null) return
+        if (isFinishing || isDestroyed) return
         val generation = ++checkGeneration
-        checkRequest = checkExecutor.submit {
+        val submitted = try { checkExecutor.submit {
             if (Thread.currentThread().isInterrupted) return@submit
             val result = try { getUpdateCheckResult() } catch (_: Exception) { CheckResult.Failed }
             runOnUiThread {
@@ -516,7 +523,11 @@ class MainActivity : AppCompatActivity() {
                 manualCheck = false
                 applyUpdateCheckResult(result, showFeedback)
             }
+        } } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The activity is gone: there is nothing left to report to.
+            null
         }
+        checkRequest = submitted
     }
 
     private fun getUpdateCheckResult(): CheckResult {
@@ -821,6 +832,7 @@ class MainActivity : AppCompatActivity() {
         val rot = proxy.imageInfo.rotationDegrees
         val uprightW = if (rot % 180 == 0) proxy.width else proxy.height
         val input = InputImage.fromMediaImage(media, rot)
+        try {
         detector.process(input)
             .addOnSuccessListener(executor) { faces ->
                 val now = System.currentTimeMillis()
@@ -893,6 +905,10 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { render(st, shown, label, light.warn) }
             }
             .addOnCompleteListener(executor) { proxy.close() } // frame is dropped here, never stored
+        } catch (e: Throwable) {
+            // The detector is closed, or the activity is going away: this frame no longer matters.
+            proxy.close()
+        }
     }
 
     /** Average brightness of the camera frame's Y plane, 0 = black and 1 = white. Sampled on a grid, never stored or sent. */
@@ -1106,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null); player?.release(); spokenWarning?.release(); super.onDestroy()
         downloadListener?.let { DownloadCenter.stopListening(it) }
-        executor.shutdown(); checkExecutor.shutdownNow()
+        analysisExecutor.shutdown(); checkExecutor.shutdownNow()
         detector.close(); try { classifier?.close() } catch (_: Throwable) {}
     }
 }

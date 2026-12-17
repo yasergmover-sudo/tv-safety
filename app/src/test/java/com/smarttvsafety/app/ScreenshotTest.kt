@@ -182,10 +182,15 @@ class ScreenshotTest {
         return s
     }
 
-    @Test fun whatsNew() {
+    @Test fun whatsNewShowsTheCurrentReleaseAndItsRepairNotes() {
+        val release = changelogRelease()
+        assertEquals("0.4.23", release.versionName)
+        assertEquals(29, release.versionCode)
+        assertTrue(release.changed.any { it.contains("إعداد تنبيه المسافة") })
+        assertTrue(release.fixed.any { it.contains("إذن الكاميرا") })
         val s = plainUi()
-        s.showWhatsNew(changelogRelease())
-        paparazzi.snapshot(s.root)
+        s.showWhatsNew(release)
+        assertTrue(s.whatsNewShown())
     }
 
     @Test fun updateDownload() {

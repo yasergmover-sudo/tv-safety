@@ -49,13 +49,14 @@ class MainActivity : AppCompatActivity() {
      * RejectedExecutionException. A cancelled frame is fine; a crash is not.
      */
     private val executor = DroppingExecutor(analysisExecutor)
-    private val detector by lazy {
+    private val detectorDelegate = lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder().enableTracking()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setMinFaceSize(0.1f).build()
         )
     }
+    private val detector: com.google.mlkit.vision.face.FaceDetector get() = detectorDelegate.value
     private val tracker = ScoreTracker()
     // Updates run on their own thread so they can never delay the camera analysis thread or the UI.
     private val checkExecutor = Executors.newSingleThreadExecutor()
@@ -68,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var downloadStatus = ""
     private var foreground = false
     private var checkRequest: Future<*>? = null
+    private var existingFileCheck: Future<*>? = null
     private var checkGeneration = 0L
     private var manualCheck = false
     private val updatePoll = object : Runnable {
@@ -133,7 +135,6 @@ class MainActivity : AppCompatActivity() {
         // 0.4.19 sets the alert in centimetres and every install starts at 15 cm. A saved abstract
         // sensitivity is deliberately not carried over: 15 cm is the number he asked for by name.
         controller.distanceCm = prefs.getFloat(DISTANCE_KEY, ProximityController.DEFAULT_DISTANCE_CM)
-        distanceAlertOn = proximityAlertSettings.distanceVoice
         proximityAlertSettings = ProximityAlertSettings(
             enabled = prefs.getBoolean("proximity_alert_enabled", true),
             mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both")),
@@ -143,6 +144,7 @@ class MainActivity : AppCompatActivity() {
             dimming = prefs.getBoolean(DIMMING_KEY, true),
             adjustFromDangerScreen = prefs.getBoolean(DANGER_ESCAPE_KEY, true),
         )
+        distanceAlertOn = proximityAlertSettings.distanceVoice
         autoUpdateOn = prefs.getBoolean(AUTO_UPDATE_KEY, true)
         warningText = WarningText.sanitize(prefs.getString(WARNING_TEXT_KEY, null))
         // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
@@ -192,9 +194,15 @@ class MainActivity : AppCompatActivity() {
             distanceAlertOn = on
             proximityAlertSettings = proximityAlertSettings.copy(distanceVoice = on)
             prefs.edit().putBoolean(DISTANCE_ON_KEY, on).apply()
-            // Nothing from the distance alert may keep playing once it is switched off.
-            controller.reset(); proximityCadence.reset(); warnings.reset(); arbiter.reset()
-            player?.stopProximityAlert(); player?.stopDistanceWarning(); spokenWarning?.stop()
+            // Stop only distance/proximity alerts; the independent camera-blind warning must continue.
+            controller.reset()
+            proximityCadence.reset()
+            warnings.reset()
+            arbiter.finished(LineKind.DISTANCE)
+            arbiter.finished(LineKind.PROXIMITY)
+            player?.stopProximityAlert()
+            player?.stopDistanceWarning()
+            spokenWarning?.stopTag(LineKind.DISTANCE.tag, LineKind.PROXIMITY.tag)
             ui.render(UiState(), animate = false)
             pokeControls(30000)
         }
@@ -203,11 +211,20 @@ class MainActivity : AppCompatActivity() {
             appSoundSettings = appSoundSettings.withEnabled(sound, enabled)
             prefs.edit().putBoolean("sound_group_${sound.preferenceKey}", enabled).apply()
             if (!enabled) {
-                warnings.reset()
-                // The line switched off stops at once; the others keep speaking.
+                // Stop only the recording/TTS belonging to this switch; distance and camera cadence stay intact.
                 when (sound) {
-                    AppAlertSound.OFF -> spokenWarning?.stopTag(LineKind.SCREEN_OFF.tag)
-                    AppAlertSound.PRAISE -> spokenWarning?.stopTag(LineKind.COURTESY.tag)
+                    AppAlertSound.OFF -> {
+                        spokenWarning?.stopTag(LineKind.SCREEN_OFF.tag)
+                        player?.stopScreenOffWarning()
+                    }
+                    AppAlertSound.PRAISE -> {
+                        spokenWarning?.stopTag(LineKind.COURTESY.tag)
+                        player?.stopCourtesyWarning()
+                    }
+                    AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> {
+                        spokenWarning?.stopTag(LineKind.BLIND.tag)
+                        player?.stopBlindWarning()
+                    }
                     else -> Unit
                 }
             }
@@ -303,12 +320,16 @@ class MainActivity : AppCompatActivity() {
         ui.onProximityAlertToggle { on ->
             proximityAlertSettings = proximityAlertSettings.copy(enabled = on)
             prefs.edit().putBoolean("proximity_alert_enabled", on).apply()
-            warnings.reset()
             proximityCadence.reset()
-            if (on) warningPlayer.stopDistanceWarning()
-            else {
-                // Switched off means quiet now, not after the sentence in progress finishes.
-                warningPlayer.stop(); spokenWarning?.stop(); arbiter.reset()
+            if (on) {
+                warningPlayer.stopDistanceWarning()
+                spokenWarning?.stopTag(LineKind.DISTANCE.tag)
+                arbiter.finished(LineKind.DISTANCE)
+            } else {
+                // This switch owns proximity audio only; camera and screen-off alerts remain independent.
+                warningPlayer.stopProximityAlert()
+                spokenWarning?.stopTag(LineKind.PROXIMITY.tag)
+                arbiter.finished(LineKind.PROXIMITY)
             }
             pokeControls(30000)
         }
@@ -605,14 +626,35 @@ class MainActivity : AppCompatActivity() {
     private fun downloadInBackground(info: UpdateInfo, installAfter: Boolean = false) {
         // Automatic updates off: nothing is fetched unless he asked for this download himself.
         if (!autoUpdateOn && !installRequested) return
-        val ready = downloadedApk ?: Updater.existingFile(this, info)
-        if (ready != null) {
-            downloadedApk = ready
+        downloadedApk?.takeIf { it.isFile }?.let { ready ->
             if (installAfter) launchInstaller(ready)
             return
         }
-        if (!foreground) return
-        startDownloadService(info)
+        if (!foreground || existingFileCheck?.isDone == false) return
+        // SHA-256 and APK signer inspection can read a 140 MB file; never do that on the UI thread.
+        existingFileCheck = try {
+            checkExecutor.submit {
+                val ready = Updater.existingFile(applicationContext, info)
+                runOnUiThread {
+                    existingFileCheck = null
+                    if (isDestroyed || !foreground) return@runOnUiThread
+                    if (ready != null) {
+                        downloadedApk = ready
+                        downloading = false
+                        if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(info.version))
+                        showDownloadStatus("جاهز. بنفتح التثبيت", true)
+                        if ((installAfter || installRequested || autoUpdateOn) && !installLaunched) {
+                            installLaunched = true
+                            launchInstaller(ready)
+                        }
+                    } else {
+                        startDownloadService(info)
+                    }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            null
+        }
     }
 
     private fun startDownloadService(info: UpdateInfo) {
@@ -639,7 +681,10 @@ class MainActivity : AppCompatActivity() {
             is DownloadUiState.Ready -> {
                 downloading = false
                 downloadPercent = 100
-                downloadedApk = pendingUpdate?.let { Updater.existingFile(this, it) }
+                // Ready is emitted only after the service has verified the digest and installed signer.
+                val info = pendingUpdate
+                val candidate = info?.let { java.io.File(java.io.File(cacheDir, "updates"), "${it.sha256}.apk") }
+                downloadedApk = candidate?.takeIf { it.isFile && it.length() == (info?.size ?: -1L) }
                 showDownloadStatus(if (downloadedApk != null) "جاهز. بنفتح التثبيت" else "التحديث نزل", downloadedApk != null)
                 if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(state.version))
                 // At 100% the installer opens by itself: no button press of his own. Android still
@@ -801,9 +846,19 @@ class MainActivity : AppCompatActivity() {
         if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) {
             // Permission was requested after launch, so no startup artwork is present.
             launchSafetyPending = false
+            hasCamPerm = true
+            blindWatch.reset()
+            blind = BlindState.CLEAR
             startCamera()
         } else {
             launchSafetyPending = false
+            hasCamPerm = false
+            val now = android.os.SystemClock.elapsedRealtime()
+            val state = blindWatch.update(null, false, false, now)
+            blind = state.state
+            if (appSoundSettings.isEnabled(AppAlertSound.BLIND_PERMISSION)) {
+                say(LineKind.BLIND, GentleLines.BLIND_PERMISSION) { player?.playBlind(true) == true }
+            }
             updateStatusNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
         }
     }
@@ -835,14 +890,15 @@ class MainActivity : AppCompatActivity() {
         try {
         detector.process(input)
             .addOnSuccessListener(executor) { faces ->
-                val now = System.currentTimeMillis()
+                if (!foreground || isDestroyed) return@addOnSuccessListener
+                val now = android.os.SystemClock.elapsedRealtime()
                 val m = mode
                 // During launch, unknown ages already count as children. Publish an unsafe result
                 // before attempting potentially slow age inference on this frame.
                 val startupFraction = if (launchSafetyPending) faces.maxOfOrNull { faceFraction(it.boundingBox, uprightW) } else null
                 if (startupFraction != null && controller.isInitiallyNear(startupFraction)) {
                     val startupState = controller.update(startupFraction, now)
-                    runOnUiThread { render(startupState, startupFraction, null, false) }
+                    runOnUiThread { if (foreground && !isDestroyed) render(startupState, startupFraction, null, false) }
                     return@addOnSuccessListener
                 }
                 var upright: Bitmap? = null
@@ -896,15 +952,16 @@ class MainActivity : AppCompatActivity() {
                     val noPerm = blindInfo.state == BlindState.NO_PERMISSION
                     val sound = if (noPerm) AppAlertSound.BLIND_PERMISSION else AppAlertSound.BLIND_COVERED
                     if (appSoundSettings.isEnabled(sound)) runOnUiThread {
+                        if (!foreground || isDestroyed) return@runOnUiThread
                         // The camera warning matters more than anything else being said, so it takes over.
                         val line = if (noPerm) GentleLines.BLIND_PERMISSION else GentleLines.BLIND_COVERED
                         say(LineKind.BLIND, line) { player?.playBlind(noPerm) == true }
                     }
                 }
                 val shown = obs.firstOrNull()?.fraction
-                runOnUiThread { render(st, shown, label, light.warn) }
+                runOnUiThread { if (foreground && !isDestroyed) render(st, shown, label, light.warn) }
             }
-            .addOnCompleteListener(executor) { proxy.close() } // frame is dropped here, never stored
+            .addOnCompleteListener(ContextCompat.getMainExecutor(this)) { proxy.close() } // cleanup must survive analyzer shutdown
         } catch (e: Throwable) {
             // The detector is closed, or the activity is going away: this frame no longer matters.
             proxy.close()
@@ -1090,6 +1147,12 @@ class MainActivity : AppCompatActivity() {
             if (file != null) {
                 installAfterPermission = false
                 launchInstaller(file)
+            } else {
+                pendingUpdate?.let { info ->
+                    progressOpen = true
+                    ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+                    downloadInBackground(info, installAfter = true)
+                }
             }
         }
         // The permission can be taken away while the app is in the background.
@@ -1097,7 +1160,18 @@ class MainActivity : AppCompatActivity() {
         if (granted != hasCamPerm) {
             hasCamPerm = granted
             blindWatch.reset()
-            if (granted) blind = BlindState.CLEAR
+            if (granted) {
+                blind = BlindState.CLEAR
+                startCamera()
+            } else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val state = blindWatch.update(null, false, false, now)
+                blind = state.state
+                if (appSoundSettings.isEnabled(AppAlertSound.BLIND_PERMISSION)) {
+                    say(LineKind.BLIND, GentleLines.BLIND_PERMISSION) { player?.playBlind(true) == true }
+                }
+                updateStatusNotice("إذن الكاميرا متوقف. التطبيق مش شايف.")
+            }
         }
     }
 
@@ -1123,6 +1197,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null); player?.release(); spokenWarning?.release(); super.onDestroy()
         downloadListener?.let { DownloadCenter.stopListening(it) }
         analysisExecutor.shutdown(); checkExecutor.shutdownNow()
-        detector.close(); try { classifier?.close() } catch (_: Throwable) {}
+        if (detectorDelegate.isInitialized()) detector.close()
+        try { classifier?.close() } catch (_: Throwable) {}
     }
 }

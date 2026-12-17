@@ -155,11 +155,11 @@ data class DownloadRecord(
 object DownloadCenter {
     @Volatile var state: DownloadUiState? = null
         private set
-    private val listeners = LinkedHashSet<(DownloadUiState?) -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<(DownloadUiState?) -> Unit>()
 
     fun publish(next: DownloadUiState?) {
         state = next
-        for (listener in listeners.toList()) listener(next)
+        listeners.forEach { listener -> runCatching { listener(next) } }
     }
 
     fun listen(listener: (DownloadUiState?) -> Unit) {

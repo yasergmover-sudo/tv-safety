@@ -28,8 +28,7 @@ internal object ScreenLayoutPolicy {
     fun isLargeLandscape(widthPixels: Int, heightPixels: Int, density: Float): Boolean {
         if (!density.isFinite() || density <= 0f) return false
         val widthDp = widthPixels / density
-        val heightDp = heightPixels / density
-        return widthPixels > heightPixels && widthDp > 900f && heightDp >= 520f
+        return widthPixels > heightPixels && widthDp > 900f
     }
 }
 

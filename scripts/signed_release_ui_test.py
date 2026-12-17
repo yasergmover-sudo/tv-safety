@@ -14,6 +14,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from typing import Any
@@ -245,18 +246,27 @@ def ensure_controls_visible() -> None:
         return
     except TestFailure:
         pass
-    root = ui_tree()
-    candidates = [n for n in root.iter("node") if n.get("class") == "android.widget.FrameLayout"
-                  and n.get("clickable", "false").lower() == "true" and bounds(n)]
-    if not candidates:
-        raise TestFailure("settings menu button is hidden and no clickable root bounds are available to reveal controls")
-    target = max(candidates, key=lambda n: (bounds(n)[2] - bounds(n)[0]) * (bounds(n)[3] - bounds(n)[1]))  # type: ignore[index]
-    root_bounds = bounds(target)
-    if not root_bounds:
-        raise TestFailure("clickable root has no bounds to reveal controls")
-    x, y = (root_bounds[0] + root_bounds[2]) // 2, (root_bounds[1] + root_bounds[3]) // 2
-    adb("shell", "input", "tap", str(x), str(y))
-    wait_for_text("الإعدادات والوضع", 10)
+
+    # The app initially shows its chrome briefly, then hides it after inactivity. On a
+    # software-accelerated emulator, a single uiautomator dump can take longer than that
+    # timeout. Keep sending a background tap while the accessibility tree is queried so
+    # the normal background-tap handler can reveal and retain the chrome for this test.
+    width, height = screen_size()
+    x, y = width // 2, height // 2
+    stop_taps = threading.Event()
+
+    def keep_controls_requested() -> None:
+        while not stop_taps.is_set():
+            adb("shell", "input", "tap", str(x), str(y), check=False, timeout=10)
+            stop_taps.wait(2.0)
+
+    tap_thread = threading.Thread(target=keep_controls_requested, name="keep-ui-controls-visible", daemon=True)
+    tap_thread.start()
+    try:
+        wait_for_text("الإعدادات والوضع", timeout=60)
+    finally:
+        stop_taps.set()
+        tap_thread.join(timeout=3)
 
 
 def click_switch(label: str, expected: bool, *, toward_bottom: bool = True) -> None:
@@ -350,7 +360,7 @@ def launch_emulator(camera: str, *, wipe: bool) -> None:
     global emulator, emulator_log_file
     args = [str(EMULATOR), "-avd", AVD, "-accel", os.environ.get("EMULATOR_ACCEL", "on"),
             "-cores", "2", "-no-window", "-no-boot-anim", "-no-snapshot", "-memory", "2048",
-            "-gpu", "swiftshader_indirect", "-camera-front", camera, "-camera-back", "none"]
+            "-gpu", "swiftshader_indirect", "-no-metrics", "-camera-front", camera, "-camera-back", "none"]
     if wipe:
         args.append("-wipe-data")
     emulator_log_file = (ARTIFACT_DIR / ("emulator-danger.log" if "imagefile:" in camera else "emulator-ui.log")).open("wb")

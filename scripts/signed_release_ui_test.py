@@ -117,10 +117,10 @@ def node_matches(node: ET.Element, label: str) -> bool:
 
 
 def screen_size() -> tuple[int, int]:
-    # This AVD is created with the fixed 1080x1920 portrait skin. Avoid querying
-    # WindowManager over adb: on TCG-only runners that service can stall even while
-    # the emulator is still rendering frames, making a read-only size check fatal.
-    return (1080, 1920)
+    # The test boots this AVD in landscape (user_rotation=1). Its 1080x1920
+    # physical panel is therefore exposed to the UI as 1920x1080. Avoid querying
+    # WindowManager over adb: on TCG-only runners that service can stall.
+    return (1920, 1080)
 
 
 def scroll_settings(root: ET.Element | None = None, *, toward_bottom: bool = True) -> None:

@@ -174,8 +174,18 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private fun capped(preferredDp: Int, marginDp: Int = 68): Int =
         minOf(dp(preferredDp), ctx.resources.displayMetrics.widthPixels - dp(marginDp))
 
+    private val widthDp = ctx.resources.displayMetrics.widthPixels / ctx.resources.displayMetrics.density
+    private val heightDp = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density
+
     /** A phone is narrow, so rows of buttons stack instead of running off the screen. */
-    private val narrow = ctx.resources.displayMetrics.widthPixels / ctx.resources.displayMetrics.density < 600f
+    private val narrow = widthDp < 600f
+
+    /**
+     * Large landscape tablets and TV displays are usually viewed farther away. Give their settings
+     * panel more room and slightly larger type without changing the phone or compact-tablet layout.
+     */
+    private val largeLandscape = ctx.resources.displayMetrics.widthPixels > ctx.resources.displayMetrics.heightPixels &&
+        widthDp >= 1400f && heightDp >= 520f
 
     /** A phone held sideways is short: the dock has to leave most of the height to the video. */
     private val short = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density < 520f
@@ -183,7 +193,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         setColor(color); cornerRadius = dp(r).toFloat(); if (stroke != 0) setStroke(dp(sw), stroke)
     }
     private fun tv(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(ctx).apply {
-        text = t; textSize = size; setTextColor(color)
+        text = t; textSize = if (largeLandscape && size < 24f) size * 1.06f else size; setTextColor(color)
         typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
         layoutDirection = View.LAYOUT_DIRECTION_RTL; textDirection = View.TEXT_DIRECTION_RTL
     }
@@ -987,7 +997,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         root.addView(dock, FrameLayout.LayoutParams(capped(900), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(18) })
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = dp(26); marginStart = dp(34); marginEnd = dp(34) })
         root.addView(lowLightChip, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(96); rightMargin = dp(34) })
-        root.addView(panel, FrameLayout.LayoutParams(capped(648), minOf(dp(720), ctx.resources.displayMetrics.heightPixels - dp(if (short) 84 else 120)), Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
+        root.addView(panel, FrameLayout.LayoutParams(
+            capped(if (largeLandscape) 760 else 648, if (largeLandscape) 96 else 68),
+            minOf(dp(720), ctx.resources.displayMetrics.heightPixels - dp(if (short) 84 else 120)),
+            Gravity.TOP or Gravity.START,
+        ).apply { topMargin = dp(if (short) 64 else 100); marginStart = dp(34) })
         root.addView(menuCard, FrameLayout.LayoutParams(capped(240, 100), -2, Gravity.TOP or Gravity.START).apply { topMargin = dp(if (short) 62 else 96); marginStart = dp(34) })
         root.addView(updateCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(sheet, FrameLayout.LayoutParams(-1, -1))
@@ -1597,6 +1611,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             s.label?.let { parts.add(it) }
         }
         detailText.text = parts.joinToString("   |   ")
+        gauge.contentDescription = if (s.hasFace && s.cm != null)
+            "المسافة المقدرة بين الوجه والشاشة حوالي ${s.cm} سنتيمتر"
+        else "لا يوجد وجه ظاهر أمام الكاميرا لعرض تقدير المسافة"
         gauge.color = col; gauge.progress = if (s.hasFace) s.closeness else 0f
         gauge.big = if (s.hasFace && s.cm != null) "${s.cm}" else "--"; gauge.small = if (s.hasFace && s.cm != null) "سم" else ""
         gauge.invalidate()

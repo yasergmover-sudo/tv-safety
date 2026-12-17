@@ -105,6 +105,7 @@ class MainActivity : AppCompatActivity() {
     private val duck = DuckMixer()
     private var videoPlayer: android.media.MediaPlayer? = null
     private var currentVideoUri: Uri? = null
+    private var currentVideoIsDemo = false
     private var artwork: StartupArtwork? = null
     @Volatile private var launchSafetyPending = false
     private var proximityNoticePending = false
@@ -400,8 +401,10 @@ class MainActivity : AppCompatActivity() {
         video.setOnPreparedListener {
             // VideoView hands us its own MediaPlayer here; that is what the warning ducking turns down.
             videoPlayer = it
-            it.setVolume(1f, 1f)
             it.isLooping = true
+            // The bundled demo has an embedded soundtrack; keep it silent. User-selected videos
+            // retain their original audio, which is lowered only while an alert is speaking.
+            applyDuck()
             // A prepared callback arriving after an unsafe result must not start playback beneath it.
             if (lastOff) video.pause()
         }
@@ -791,7 +794,7 @@ class MainActivity : AppCompatActivity() {
     /** The video is quiet while any warning speaks, from either the recording or the device's voice. */
     private fun applyDuck() {
         try {
-            val volume = if (duck.ducked) 0.18f else 1f
+            val volume = PlaybackAudioPolicy.videoVolume(currentVideoIsDemo, duck.ducked)
             videoPlayer?.setVolume(volume, volume)
         } catch (_: Throwable) {}
     }
@@ -819,6 +822,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun playUri(u: Uri) {
         currentVideoUri = u
+        currentVideoIsDemo = u == demoUri()
         getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putString("uri", u.toString()).apply()
         try {
             video.setVideoURI(u)

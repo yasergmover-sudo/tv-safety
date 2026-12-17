@@ -356,7 +356,8 @@ def launch_emulator(camera: str, *, wipe: bool) -> None:
     emulator_log_file = (ARTIFACT_DIR / ("emulator-danger.log" if "imagefile:" in camera else "emulator-ui.log")).open("wb")
     emulator = subprocess.Popen(args, stdout=emulator_log_file, stderr=subprocess.STDOUT,
                                 env=os.environ.copy())
-    adb("wait-for-device", timeout=420)
+    wait_timeout = 900 if os.environ.get("EMULATOR_ACCEL", "on") == "off" else 420
+    adb("wait-for-device", timeout=wait_timeout)
     deadline = time.time() + 1200
     while time.time() < deadline:
         if emulator.poll() is not None:

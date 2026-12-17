@@ -18,35 +18,44 @@ enum class ProximityAlertMode(val preferenceValue: String) {
 /**
  * Settings that do not encode the trigger distance, which is the distance control's own job.
  *
- * [dangerScreen] is its own switch, on top of the three-way mode: the black warning-triangle screen
- * can be turned off while the voice keeps warning, and the voice can be turned off while the screen
- * keeps showing. Neither control can silence the other.
+ * One switch per behaviour, and none of them touches another: the spoken distance line, the dimming
+ * and the black danger screen each have their own switch, and the three-way mode decides which of
+ * them the alert may use at all. Turning one off never silences or brightens the others.
  */
 data class ProximityAlertSettings(
     val enabled: Boolean = true,
     val mode: ProximityAlertMode = ProximityAlertMode.BOTH,
+    /** The black warning-triangle screen. */
     val dangerScreen: Boolean = true,
+    /** The spoken line that asks the child to step back, at 70% of the distance. */
+    val distanceVoice: Boolean = true,
+    /** Dimming the picture in steps as someone approaches. */
+    val dimming: Boolean = true,
+    /** The way out of the danger screen: on by default, and the only thing that can turn it off is this. */
+    val adjustFromDangerScreen: Boolean = true,
 ) {
-    /** The voice asks the child to step back: the alert is on and the mode includes sound. */
-    val playsVoice: Boolean get() = enabled && mode.playsVoice
+    /** The voice asks the child to step back: the alert, the mode and its own switch all allow it. */
+    val playsVoice: Boolean get() = enabled && mode.playsVoice && distanceVoice
 
-    /**
-     * The alert may touch the screen at all: dim it and show the black danger screen. Its own switch
-     * off means the picture is left exactly as it is - no overlay, no dimming, no stop - and only the
-     * voice warns. The three-way mode and the alert's own switch still own the screen when this is on.
-     */
-    val touchesScreen: Boolean get() = enabled && mode.showsDangerScreen && dangerScreen
+    /** The alert may touch the screen at all: dim it, or show the black danger screen, or both. */
+    val touchesScreen: Boolean get() = enabled && mode.showsDangerScreen && (dangerScreen || dimming)
 
-    /** The black warning-triangle screen itself, once the alert is allowed to touch the screen. */
-    val showsDangerScreen: Boolean get() = touchesScreen
+    /** The black warning-triangle screen itself, once its own switch and the mode allow it. */
+    val showsDangerScreen: Boolean get() = enabled && mode.showsDangerScreen && dangerScreen
+
+    /** The picture darkens with closeness, on its own switch. */
+    val dimsPicture: Boolean get() = enabled && mode.showsDangerScreen && dimming
 }
 
 /**
- * What the app is allowed to show for this state. A danger screen switched off leaves the video
- * exactly as it is, so a child who is only being spoken to never gets a half-interrupted picture.
+ * What the app is allowed to show for this state. The two screen behaviours are separated: the black
+ * screen can be switched off while the picture still dims, and the dimming can be switched off while
+ * the black screen still shows. Both off leaves the picture exactly as it is.
  */
-fun ProximityAlertSettings.shownState(st: DimState): DimState =
-    if (touchesScreen) st else st.copy(dim = 0f, off = false)
+fun ProximityAlertSettings.shownState(st: DimState): DimState = st.copy(
+    dim = if (dimsPicture) st.dim else 0f,
+    off = showsDangerScreen && st.off,
+)
 
 /**
  * The alert events that keep their own on/off switch. Every one of them is spoken in the same calm
@@ -54,12 +63,12 @@ fun ProximityAlertSettings.shownState(st: DimState): DimState =
  * The staged distance lines (calm, strong) are not here: they are part of the alert itself and are
  * always said while the alert is on.
  */
-enum class AppAlertSound(val preferenceKey: String, val label: String) {
-    COUNTDOWN("countdown", "العد التنازلي قبل ما الشاشة تقفل"),
-    OFF("off", "جملة الشاشة اللي بتقفل"),
-    PRAISE("praise", "تشجيع لما يبعد"),
-    BLIND_COVERED("camera_covered", "الكاميرا متغطية"),
-    BLIND_PERMISSION("camera_permission", "إذن الكاميرا");
+enum class AppAlertSound(val preferenceKey: String, val label: String, val explanation: String) {
+    COUNTDOWN("countdown", "العد التنازلي", "بيعد من ٣ لـ ١ قبل ما الشاشة تقفل، عشان الطفل يلحق يبعد."),
+    OFF("off", "جملة إغلاق الشاشة", "بيقول جملة قصيرة لما الشاشة تقفل خالص."),
+    PRAISE("praise", "التشجيع", "بيقول كلمة حلوة لما الطفل يبعد وترجع الصورة زي ما كانت."),
+    BLIND_COVERED("camera_covered", "تنبيه الكاميرا المتغطية", "بيقولك إن حاجة سادة الكاميرا، فالتطبيق مش شايف اللي قدام الشاشة."),
+    BLIND_PERMISSION("camera_permission", "تنبيه إذن الكاميرا", "بيقولك إن إذن الكاميرا مقفول، فالتطبيق مش قادر يحمي.");
 
     companion object {
         val ALL: List<AppAlertSound> = values().toList()

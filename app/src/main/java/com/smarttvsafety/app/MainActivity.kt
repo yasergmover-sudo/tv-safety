@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var manualCheck = false
     private val updatePoll = object : Runnable {
         override fun run() {
-            if (!foreground) return
+            if (!foreground || !autoUpdateOn) return
             checkForUpdate(manual = false)
             handler.postDelayed(this, UPDATE_POLL_INTERVAL_MS)
         }
@@ -81,6 +81,12 @@ class MainActivity : AppCompatActivity() {
     // Spoken distance warnings: pure decision logic plus the player that ducks the video.
     private val warnings = VoiceWarnings()
     private var proximityAlertSettings = ProximityAlertSettings()
+    /** The quiet pause after he leaves the danger screen before it may cover the picture again. */
+    private val dangerGrace = DangerGrace()
+    /** Automatic update check and download, with its own switch. */
+    @Volatile private var autoUpdateOn = true
+    /** He asked for this download himself, so it may run even with automatic updates switched off. */
+    @Volatile private var installRequested = false
     /** The distance alert's own switch: off means no distance-based alert, everything else unchanged. */
     @Volatile private var distanceAlertOn = true
     private var appSoundSettings = AppSoundSettings()
@@ -118,13 +124,17 @@ class MainActivity : AppCompatActivity() {
         // 0.4.19 sets the alert in centimetres and every install starts at 15 cm. A saved abstract
         // sensitivity is deliberately not carried over: 15 cm is the number he asked for by name.
         controller.distanceCm = prefs.getFloat(DISTANCE_KEY, ProximityController.DEFAULT_DISTANCE_CM)
-        distanceAlertOn = prefs.getBoolean(DISTANCE_ON_KEY, true)
+        distanceAlertOn = proximityAlertSettings.distanceVoice
         proximityAlertSettings = ProximityAlertSettings(
             enabled = prefs.getBoolean("proximity_alert_enabled", true),
             mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both")),
-            // The black danger screen has its own switch, independent of the voice.
+            // One switch per behaviour: the black screen, the dimming and the spoken line are separate.
             dangerScreen = prefs.getBoolean(DANGER_SCREEN_KEY, true),
+            distanceVoice = prefs.getBoolean(DISTANCE_ON_KEY, true),
+            dimming = prefs.getBoolean(DIMMING_KEY, true),
+            adjustFromDangerScreen = prefs.getBoolean(DANGER_ESCAPE_KEY, true),
         )
+        autoUpdateOn = prefs.getBoolean(AUTO_UPDATE_KEY, true)
         warningText = WarningText.sanitize(prefs.getString(WARNING_TEXT_KEY, null))
         // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
         appSoundSettings = AppSoundSettings.fromPreference(
@@ -162,10 +172,15 @@ class MainActivity : AppCompatActivity() {
         }
         ui.setWarningText(warningText)
         ui.setDangerScreenEnabled(proximityAlertSettings.dangerScreen)
+        ui.setDangerEscapeEnabled(proximityAlertSettings.adjustFromDangerScreen)
+        ui.setDimmingEnabled(proximityAlertSettings.dimming)
+        ui.setLowLightEnabled(prefs.getBoolean(LOW_LIGHT_KEY, true))
+        ui.setAutoUpdateEnabled(autoUpdateOn)
         ui.setDistanceAlertEnabled(distanceAlertOn)
         ui.setDistanceLabel(controller.distanceCm)
         ui.onDistanceAlertToggle { on ->
             distanceAlertOn = on
+            proximityAlertSettings = proximityAlertSettings.copy(distanceVoice = on)
             prefs.edit().putBoolean(DISTANCE_ON_KEY, on).apply()
             // Nothing from the distance alert may keep playing once it is switched off.
             controller.reset(); proximityCadence.reset(); warnings.reset()
@@ -245,6 +260,32 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean(DANGER_SCREEN_KEY, on).apply()
             pokeControls(30000)
         }
+        // The way out of the danger screen: a normal feature, on unless he turns it off here.
+        ui.onDangerEscapeToggle { on ->
+            proximityAlertSettings = proximityAlertSettings.copy(adjustFromDangerScreen = on)
+            prefs.edit().putBoolean(DANGER_ESCAPE_KEY, on).apply()
+            if (!on) dangerGrace.reset()
+            pokeControls(30000)
+        }
+        // Dimming is its own behaviour, separate from the black screen and from the spoken line.
+        ui.onDimmingToggle { on ->
+            proximityAlertSettings = proximityAlertSettings.copy(dimming = on)
+            prefs.edit().putBoolean(DIMMING_KEY, on).apply()
+            pokeControls(30000)
+        }
+        ui.onLowLightToggle { on ->
+            prefs.edit().putBoolean(LOW_LIGHT_KEY, on).apply()
+            pokeControls(30000)
+        }
+        // With this off the app never checks or downloads on its own; only a check he asks for.
+        ui.onAutoUpdateToggle { on ->
+            autoUpdateOn = on
+            prefs.edit().putBoolean(AUTO_UPDATE_KEY, on).apply()
+            handler.removeCallbacks(updatePoll)
+            if (on && foreground) updatePoll.run()
+            pokeControls(30000)
+        }
+        ui.onDangerExit { onDangerExitHeld() }
         player = warningPlayer
         ui.onProximityAlertToggle { on ->
             proximityAlertSettings = proximityAlertSettings.copy(enabled = on)
@@ -407,6 +448,18 @@ class MainActivity : AppCompatActivity() {
         ui.setDistanceLabel(cm)
         controller.reset(); warnings.reset(); proximityCadence.reset()
     }
+    /**
+     * He held the control on the danger screen. The overlay steps aside, the picture comes back and
+     * the settings open; the grace period keeps the black screen from slamming back over them.
+     */
+    private fun onDangerExitHeld() {
+        dangerGrace.arm(android.os.SystemClock.uptimeMillis())
+        ui.openSettings()
+        ui.setDistanceText(controller.distanceCm, force = true)
+        ui.setDistanceLabel(controller.distanceCm)
+        pokeControls(60_000)
+    }
+
     private fun pokeControls(ms: Long = 6000) {
         ui.showControls(true); handler.removeCallbacks(hideRunnable); handler.postDelayed(hideRunnable, ms)
     }
@@ -527,6 +580,8 @@ class MainActivity : AppCompatActivity() {
 
     /** The transfer runs in a foreground service, so closing the app does not lose it. */
     private fun downloadInBackground(info: UpdateInfo, installAfter: Boolean = false) {
+        // Automatic updates off: nothing is fetched unless he asked for this download himself.
+        if (!autoUpdateOn && !installRequested) return
         val ready = downloadedApk ?: Updater.existingFile(this, info)
         if (ready != null) {
             downloadedApk = ready
@@ -567,7 +622,7 @@ class MainActivity : AppCompatActivity() {
                 // At 100% the installer opens by itself: no button press of his own. Android still
                 // asks its own one confirmation question for a sideloaded app.
                 val file = downloadedApk
-                if (file != null && !installLaunched) {
+                if (file != null && !installLaunched && (autoUpdateOn || installRequested)) {
                     installLaunched = true
                     launchInstaller(file)
                 }
@@ -594,6 +649,7 @@ class MainActivity : AppCompatActivity() {
 
     /** He tapped install: open the download screen, then use the existing download, not a second one. */
     private fun startUpdateInstall() {
+        installRequested = true
         val info = pendingUpdate ?: return
         val ready = downloadedApk
         if (ready != null) {
@@ -619,6 +675,7 @@ class MainActivity : AppCompatActivity() {
 
     /** The one button on the download screen: install when the file is ready, retry when it is not. */
     private fun onProgressAction() {
+        installRequested = true
         val file = downloadedApk
         if (file != null) { launchInstaller(file); return }
         val info = pendingUpdate ?: return
@@ -800,7 +857,8 @@ class MainActivity : AppCompatActivity() {
                         else -> "كبير (%d%%)".format(((1 - b.childScore) * 100).toInt())
                     }
                 }
-                val frac = ModeSelector.pick(m, obs)
+                val nearFraction = ProximityController.faceFractionForDistance(controller.distanceCm)
+                val frac = ModeSelector.pick(m, obs, nearFraction)
                 val st = controller.update(frac, now)
                 val light = lightWatch.update(luma, faces.isNotEmpty(), now)
                 val blindInfo = blindWatch.update(luma, faces.isNotEmpty(), hasCamPerm, now)
@@ -878,18 +936,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(raw: DimState, frac: Float?, label: String?, lowLight: Boolean) {
-        // With the danger screen switched off the alert must not touch the picture at all: no
-        // overlay, no dimming, no stop. The voice still warns at the same threshold.
-        val st = if (distanceAlertOn) proximityAlertSettings.shownState(raw) else raw.copy(dim = 0f, off = false)
-        val interruptsArtwork = PlaybackChrome.Safety.from(st.off, st.dim, lowLight) != PlaybackChrome.Safety.CLEAR
+        // The dimming and the black screen are separate switches; the voice warns at its own threshold.
+        val st = proximityAlertSettings.shownState(raw)
+        val now = android.os.SystemClock.uptimeMillis()
+        // Never over the app's own screens: the views are read live, every frame, and the grace period
+        // keeps it away for a moment after he leaves it through its own control.
+        val ownUi = OwnUiState(ui.ownControlsOnScreen(), foreground)
+        val allowed = DangerOverlayPolicy.showsOverlay(
+            st.off, proximityAlertSettings.adjustFromDangerScreen, ownUi, dangerGrace.active(now),
+        )
+        val shown = if (allowed) st else st.copy(dim = 0f, off = false)
+        val interruptsArtwork = PlaybackChrome.Safety.from(shown.off, shown.dim, lowLight) != PlaybackChrome.Safety.CLEAR
         val wasCovering = artwork != null
         if (interruptsArtwork && wasCovering) dismissArtwork()
-        if (st.off && !lastOff) video.pause()
-        else if (!st.off && lastOff) video.start()
-        lastOff = st.off
+        if (shown.off && !lastOff) video.pause()
+        else if (!shown.off && lastOff) video.start()
+        lastOff = shown.off
         // 1.0 is the distance he set; the spoken line starts at 70% of it, the screen at 100%.
         val closeness = if (distanceAlertOn) controller.closeness(raw.smoothed).coerceIn(0f, 1f) else 0f
-        val now = android.os.SystemClock.uptimeMillis()
         val proximityVoiceEnabled = distanceAlertOn && proximityAlertSettings.enabled &&
             proximityAlertSettings.mode.playsVoice
         val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
@@ -924,11 +988,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val dangerScreen = proximityAlertSettings.showsDangerScreen
-        ui.render(UiState(dim = st.dim, off = st.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
+        ui.render(UiState(dim = shown.dim, off = shown.off, cm = frac?.let { ProximityController.estimateCm(it).toInt() },
             hasFace = frac != null, label = label, closeness = closeness, lowLight = lowLight,
             danger = dangerScreen), animate = !(interruptsArtwork && wasCovering))
         updateStatusNotice(when {
             blind == BlindState.COVERED -> "الكاميرا متغطية. الحماية متوقفة."
+            blind == BlindState.DARK -> "الأوضة ضلمة والكاميرا مش شايفة."
             blind == BlindState.NO_PERMISSION -> "إذن الكاميرا متوقف. التطبيق مش شايف."
             mode == Mode.CHILD_ONLY && classifierError != null -> "موديل العمر مش شغال، بيتعامل مع الكل"
             mode == Mode.CHILD_ONLY && slowGuard.tripped -> "موديل العمر بطيء على الجهاز ده، اتوقف وبيتعامل مع الكل"
@@ -953,6 +1018,14 @@ class MainActivity : AppCompatActivity() {
         internal const val WARNING_TEXT_KEY = "warning_text"
         /** The black danger screen's own switch, independent of the voice. */
         internal const val DANGER_SCREEN_KEY = "danger_screen"
+        /** The way out of the danger screen: on by default, and switchable from settings. */
+        internal const val DANGER_ESCAPE_KEY = "danger_screen_settings_escape"
+        /** Dimming the picture, separate from the black screen and from the spoken line. */
+        internal const val DIMMING_KEY = "dimming_enabled"
+        /** The amber chip that says the room is too dark to trust. */
+        internal const val LOW_LIGHT_KEY = "low_light_warning"
+        /** The update check and download that run on their own. */
+        internal const val AUTO_UPDATE_KEY = "auto_update_enabled"
         private const val PROXIMITY_NOTICE_DURATION_MS = 5_000L
         internal const val UPDATE_POLL_INTERVAL_MS = 10 * 60_000L
     }
@@ -960,7 +1033,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         foreground = true
-        updatePoll.run()
+        if (autoUpdateOn) updatePoll.run()
         // He may have just allowed installs from this app: finish the install he already asked for.
         if (installAfterPermission && Updater.canInstall(this)) {
             val file = downloadedApk

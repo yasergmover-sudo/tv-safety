@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a bundled robotic Arabic voice, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.19 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.20 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -73,6 +73,14 @@ Android 8.0+ · front camera · landscape tablet or phone
   output mode stays as it was, and neither control can silence the other. With the screen switched off the
   alert does not touch the picture at all: no black overlay, no dimming and no video stop, so the child hears
   the warning while whatever they were watching stays exactly as it is.
+- **A way out of the danger screen.** A small «إعدادات» control sits at the bottom of the black screen;
+  press and hold it for two seconds (a fill shows it is registering) and the overlay steps aside and the
+  settings open. A plain tap does nothing. The black screen never covers the app's own screens, and it
+  stays away for half a minute after you leave it that way. The whole thing has its own switch, on by
+  default; with it off the screen covers everything exactly as 0.4.19 did.
+- **One switch per behaviour.** Spoken proximity line, dimming, the danger screen, the way out, the
+  low-light warning and automatic updates each turn on and off on their own, under clear headings, with
+  a plain-Arabic line under every row saying what it does on and off.
 - **Two calm voices.** «صوت هادي» asks and is the default; «صوت حازم» gives the same instruction in a firmer
   register. Both are the device's own Arabic voice at its natural pitch, so neither sounds mechanical, and the
   old robotic alert is gone.

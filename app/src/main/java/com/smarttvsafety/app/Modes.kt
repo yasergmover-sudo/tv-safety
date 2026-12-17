@@ -12,8 +12,12 @@ object ModeSelector {
     fun isChild(score: Float?) = score == null || score >= CHILD_THRESHOLD
 
     /** The face fraction that should drive dimming, or null when no relevant face. */
-    fun pick(mode: Mode, faces: List<FaceObs>): Float? {
-        val relevant = if (mode == Mode.ALL) faces else faces.filter { isChild(it.childScore) }
+    fun pick(mode: Mode, faces: List<FaceObs>, nearFraction: Float = Float.MAX_VALUE): Float? {
+        // Child mode trusts the age model, except when it is not needed: a face already inside the alert
+        // distance is treated as a child whatever the model says. A misclassified child used to get no
+        // protection at all, which is worse than an adult inside 15 cm being told to step back.
+        val relevant = if (mode == Mode.ALL) faces
+            else faces.filter { isChild(it.childScore) || it.fraction >= nearFraction }
         return relevant.maxOfOrNull { it.fraction }
     }
 }

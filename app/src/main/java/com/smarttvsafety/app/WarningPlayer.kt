@@ -87,7 +87,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     private var stream = 0
     private var ducked = false
-    private enum class PlaybackKind { NONE, DISTANCE, BLIND, PROXIMITY }
+    private enum class PlaybackKind { NONE, DISTANCE, COURTESY, SCREEN_OFF, BLIND, PROXIMITY }
     private var playbackKind = PlaybackKind.NONE
     private val proximityWarning = R.raw.proximity_warning
     private val proximityWarningLengthMs = 1800L
@@ -134,7 +134,12 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     fun play(clip: VoiceWarnings.Clip, slot: Int): Boolean {
         val p = pools(style)[clip] ?: return false
         if (slot !in p.ids.indices) return false
-        return startClip(p.ids[slot], p.lenMs.getOrNull(slot) ?: 3000L, PlaybackKind.DISTANCE)
+        val kind = when (clip) {
+            VoiceWarnings.Clip.PRAISE -> PlaybackKind.COURTESY
+            VoiceWarnings.Clip.OFF -> PlaybackKind.SCREEN_OFF
+            else -> PlaybackKind.DISTANCE
+        }
+        return startClip(p.ids[slot], p.lenMs.getOrNull(slot) ?: 3000L, kind)
     }
 
     /** The one place a clip is started, so a clip that is still decoding waits instead of vanishing. */
@@ -145,6 +150,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         takeFocus()
         handler.removeCallbacks(restore)
         handler.removeCallbacks(abandonPending)
+        pendingClip = null
         if (stream != 0) pool.stop(stream)
         duck(true)
         stream = pool.play(id, 1f, 1f, 1, 0, 1f)
@@ -202,8 +208,11 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     fun stopDistanceWarning() { stopIf(PlaybackKind.DISTANCE) }
 
     private fun stopIf(kind: PlaybackKind) {
-        if (playbackKind == kind) stop()
+        if (playbackKind == kind || pendingClip?.kind == kind) stop()
     }
+
+    fun stopCourtesyWarning() { stopIf(PlaybackKind.COURTESY) }
+    fun stopScreenOffWarning() { stopIf(PlaybackKind.SCREEN_OFF) }
 
     /**
      * The app cannot see: the lens is covered, or the camera permission is gone. Chime first, then
@@ -218,7 +227,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     fun stop() {
         pendingProximityAlert = false
         handler.removeCallbacks(dropPending)
-        if (stream != 0 || ducked) { handler.removeCallbacks(restore); endPlayback() }
+        if (stream != 0 || ducked || pendingClip != null) { handler.removeCallbacks(restore); endPlayback() }
     }
 
     fun release() {

@@ -22,6 +22,8 @@ class SpokenWarning(
     private var speaking = false
     /** Which line is being said, so a stale one can be stopped without cutting the one that matters. */
     private var tag: String? = null
+    private var utteranceSequence = 0L
+    @Volatile private var activeUtteranceId: String? = null
     /** The two installed Arabic voices, when the engine offers more than one. */
     private var softVoice: android.speech.tts.Voice? = null
     private var firmVoice: android.speech.tts.Voice? = null
@@ -58,13 +60,13 @@ class SpokenWarning(
         }
         engine = created
         created?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = setSpeaking(true)
-            override fun onDone(utteranceId: String?) = setSpeaking(false)
-            /** A line replaced by a newer one, or stopped, ends here rather than in onDone. */
-            override fun onStop(utteranceId: String?, interrupted: Boolean) = setSpeaking(false)
+            override fun onStart(utteranceId: String?) { if (utteranceId == activeUtteranceId) setSpeaking(true) }
+            override fun onDone(utteranceId: String?) { finishUtterance(utteranceId) }
+            /** Ignore completion from an utterance replaced by a newer line. */
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { finishUtterance(utteranceId) }
             @Deprecated("Superseded by onError(String, Int)", ReplaceWith("onError(utteranceId, -1)"))
-            override fun onError(utteranceId: String?) = setSpeaking(false)
-            override fun onError(utteranceId: String?, errorCode: Int) = setSpeaking(false)
+            override fun onError(utteranceId: String?) { finishUtterance(utteranceId) }
+            override fun onError(utteranceId: String?, errorCode: Int) { finishUtterance(utteranceId) }
         })
     }
 
@@ -98,13 +100,21 @@ class SpokenWarning(
         if (wanted != null) { try { e.voice = wanted } catch (_: Throwable) {} }
         e.setSpeechRate(if (tone == VoiceTone.FIRM) 1f else 0.95f)
         e.setPitch(1f)
+        val utteranceId = "warning-" + (++utteranceSequence)
+        activeUtteranceId = utteranceId
+        tag = lineTag
         val result = try {
-            e.speak(WarningText.sanitize(text), TextToSpeech.QUEUE_FLUSH, null, UTTERANCE)
+            e.speak(WarningText.sanitize(text), TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         } catch (_: Throwable) {
             TextToSpeech.ERROR
         }
-        if (result != TextToSpeech.SUCCESS) { setSpeaking(false); return false }
-        tag = lineTag
+        if (result != TextToSpeech.SUCCESS) {
+            if (activeUtteranceId == utteranceId) {
+                activeUtteranceId = null
+                setSpeaking(false)
+            }
+            return false
+        }
         setSpeaking(true)
         return true
     }
@@ -121,8 +131,16 @@ class SpokenWarning(
     }
 
     fun stop() {
+        activeUtteranceId = null
         try { engine?.stop() } catch (_: Throwable) {}
         setSpeaking(false)
+    }
+
+    private fun finishUtterance(utteranceId: String?) {
+        if (utteranceId != null && utteranceId == activeUtteranceId) {
+            activeUtteranceId = null
+            setSpeaking(false)
+        }
     }
 
     fun release() {
@@ -139,7 +157,5 @@ class SpokenWarning(
         onSpeaking(value)
     }
 
-    private companion object {
-        const val UTTERANCE = "proximity-warning"
-    }
+    private companion object {}
 }

@@ -49,13 +49,14 @@ class MainActivity : AppCompatActivity() {
      * RejectedExecutionException. A cancelled frame is fine; a crash is not.
      */
     private val executor = DroppingExecutor(analysisExecutor)
-    private val detector by lazy {
+    private val detectorDelegate = lazy {
         FaceDetection.getClient(
             FaceDetectorOptions.Builder().enableTracking()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setMinFaceSize(0.1f).build()
         )
     }
+    private val detector: com.google.mlkit.vision.face.FaceDetector get() = detectorDelegate.value
     private val tracker = ScoreTracker()
     // Updates run on their own thread so they can never delay the camera analysis thread or the UI.
     private val checkExecutor = Executors.newSingleThreadExecutor()
@@ -133,7 +134,6 @@ class MainActivity : AppCompatActivity() {
         // 0.4.19 sets the alert in centimetres and every install starts at 15 cm. A saved abstract
         // sensitivity is deliberately not carried over: 15 cm is the number he asked for by name.
         controller.distanceCm = prefs.getFloat(DISTANCE_KEY, ProximityController.DEFAULT_DISTANCE_CM)
-        distanceAlertOn = proximityAlertSettings.distanceVoice
         proximityAlertSettings = ProximityAlertSettings(
             enabled = prefs.getBoolean("proximity_alert_enabled", true),
             mode = ProximityAlertMode.fromPreference(prefs.getString("proximity_alert_mode", "both")),
@@ -143,6 +143,7 @@ class MainActivity : AppCompatActivity() {
             dimming = prefs.getBoolean(DIMMING_KEY, true),
             adjustFromDangerScreen = prefs.getBoolean(DANGER_ESCAPE_KEY, true),
         )
+        distanceAlertOn = proximityAlertSettings.distanceVoice
         autoUpdateOn = prefs.getBoolean(AUTO_UPDATE_KEY, true)
         warningText = WarningText.sanitize(prefs.getString(WARNING_TEXT_KEY, null))
         // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
@@ -801,9 +802,19 @@ class MainActivity : AppCompatActivity() {
         if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) {
             // Permission was requested after launch, so no startup artwork is present.
             launchSafetyPending = false
+            hasCamPerm = true
+            blindWatch.reset()
+            blind = BlindState.CLEAR
             startCamera()
         } else {
             launchSafetyPending = false
+            hasCamPerm = false
+            val now = android.os.SystemClock.elapsedRealtime()
+            val state = blindWatch.update(null, false, false, now)
+            blind = state.state
+            if (appSoundSettings.isEnabled(AppAlertSound.BLIND_PERMISSION)) {
+                say(LineKind.BLIND, GentleLines.BLIND_PERMISSION) { player?.playBlind(true) == true }
+            }
             updateStatusNotice("محتاج إذن الكاميرا عشان يعرف الطفل قرب قد إيه")
         }
     }
@@ -835,7 +846,7 @@ class MainActivity : AppCompatActivity() {
         try {
         detector.process(input)
             .addOnSuccessListener(executor) { faces ->
-                val now = System.currentTimeMillis()
+                val now = android.os.SystemClock.elapsedRealtime()
                 val m = mode
                 // During launch, unknown ages already count as children. Publish an unsafe result
                 // before attempting potentially slow age inference on this frame.
@@ -904,7 +915,7 @@ class MainActivity : AppCompatActivity() {
                 val shown = obs.firstOrNull()?.fraction
                 runOnUiThread { render(st, shown, label, light.warn) }
             }
-            .addOnCompleteListener(executor) { proxy.close() } // frame is dropped here, never stored
+            .addOnCompleteListener(ContextCompat.getMainExecutor(this)) { proxy.close() } // cleanup must survive analyzer shutdown
         } catch (e: Throwable) {
             // The detector is closed, or the activity is going away: this frame no longer matters.
             proxy.close()
@@ -1090,6 +1101,12 @@ class MainActivity : AppCompatActivity() {
             if (file != null) {
                 installAfterPermission = false
                 launchInstaller(file)
+            } else {
+                pendingUpdate?.let { info ->
+                    progressOpen = true
+                    ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+                    downloadInBackground(info)
+                }
             }
         }
         // The permission can be taken away while the app is in the background.
@@ -1123,6 +1140,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null); player?.release(); spokenWarning?.release(); super.onDestroy()
         downloadListener?.let { DownloadCenter.stopListening(it) }
         analysisExecutor.shutdown(); checkExecutor.shutdownNow()
-        detector.close(); try { classifier?.close() } catch (_: Throwable) {}
+        if (detectorDelegate.isInitialized()) detector.close()
+        try { classifier?.close() } catch (_: Throwable) {}
     }
 }

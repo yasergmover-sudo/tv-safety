@@ -216,6 +216,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     fun stopCourtesyWarning() { stopIf(PlaybackKind.COURTESY) }
     fun stopScreenOffWarning() { stopIf(PlaybackKind.SCREEN_OFF) }
+    fun stopBlindWarning() { stopIf(PlaybackKind.BLIND) }
 
     /**
      * The app cannot see: the lens is covered, or the camera permission is gone. Chime first, then

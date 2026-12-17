@@ -221,6 +221,10 @@ class MainActivity : AppCompatActivity() {
                         spokenWarning?.stopTag(LineKind.COURTESY.tag)
                         player?.stopCourtesyWarning()
                     }
+                    AppAlertSound.BLIND_COVERED, AppAlertSound.BLIND_PERMISSION -> {
+                        spokenWarning?.stopTag(LineKind.BLIND.tag)
+                        player?.stopBlindWarning()
+                    }
                     else -> Unit
                 }
             }

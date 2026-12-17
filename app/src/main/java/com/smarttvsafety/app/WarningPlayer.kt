@@ -95,12 +95,15 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     private val restore = Runnable { endPlayback() }
     private var proximitySoundId = 0
     private var proximityLoaded = false
+    /** Set once the pool is gone, so a late load callback cannot touch it. */
+    private var released = false
     private var pendingProximityAlert = false
     /** A clip that never loads must not leave the player looking busy for ever. */
     private val dropPending = Runnable { pendingProximityAlert = false }
 
     init {
         pool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (released) return@setOnLoadCompleteListener
             val resId = soundRes[sampleId]
             if (status == 0 && resId != null) ready.add(resId)
             if (sampleId == proximitySoundId) {
@@ -136,6 +139,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     /** The one place a clip is started, so a clip that is still decoding waits instead of vanishing. */
     private fun startClip(resId: Int, len: Long, kind: PlaybackKind): Boolean {
+        if (released) return false
         val id = soundOf(resId)
         if (id == 0) return false
         takeFocus()
@@ -156,6 +160,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     }
 
     fun playProximityAlert(interrupt: Boolean = false): Boolean {
+        if (released) return false
         if (isBusy) {
             if (!interrupt) return false
             stop()
@@ -216,7 +221,13 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         if (stream != 0 || ducked) { handler.removeCallbacks(restore); endPlayback() }
     }
 
-    fun release() { stop(); pool.release() }
+    fun release() {
+        stop()
+        released = true
+        handler.removeCallbacks(abandonPending)
+        handler.removeCallbacks(dropPending)
+        pool.release()
+    }
 
     private fun endPlayback() {
         handler.removeCallbacks(dropPending)

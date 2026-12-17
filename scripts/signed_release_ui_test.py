@@ -26,6 +26,9 @@ VERSION_MATCH = re.fullmatch(r"v(\d+\.\d+\.\d+)", RELEASE_TAG)
 if not VERSION_MATCH:
     raise SystemExit(f"unsupported release tag format: {RELEASE_TAG!r}")
 VERSION = VERSION_MATCH.group(1)
+CANDIDATE_VERSION = os.environ.get("CANDIDATE_VERSION", VERSION)
+RELEASE_APK = pathlib.Path(os.environ["APK_PATH"])
+APK = pathlib.Path(os.environ.get("CANDIDATE_APK_PATH", os.environ["APK_PATH"]))
 AVD = "signed-release-api26"
 GROUPS = [
     ("PROXIMITY", "proximity", "الإنذار الروبوت"),
@@ -425,6 +428,8 @@ def save_report(status: str, error: str | None = None) -> None:
         "status": status,
         "release_tag": RELEASE_TAG,
         "apk": APK.name,
+        "production_release_apk": RELEASE_APK.name,
+        "candidate_version": CANDIDATE_VERSION,
         "steps": steps,
         "error": error,
         "limitations": [
@@ -444,11 +449,12 @@ def save_report(status: str, error: str | None = None) -> None:
 
 def run_ui_phase() -> None:
     launch_emulator(f"imagefile:{NEUTRAL}", wipe=True)
-    # Install the exact signed x86_64 asset that was verified against the release manifest.
-    package_line = command([str(ANDROID_HOME / "build-tools/34.0.0/aapt2"), "dump", "badging", str(APK)])
-    if "package: name='com.yasser.tvdim'" not in package_line or f"versionName='{VERSION}'" not in package_line:
-        raise TestFailure("the downloaded signed APK package/version does not match the expected release")
-    adb("install", "-r", str(APK), timeout=180)
+    # First verify that the published production-signed release still installs and launches.
+    aapt2 = ANDROID_HOME / "build-tools/34.0.0/aapt2"
+    release_badging = command([str(aapt2), "dump", "badging", str(RELEASE_APK)])
+    if "package: name='com.yasser.tvdim'" not in release_badging or f"versionName='{VERSION}'" not in release_badging:
+        raise TestFailure("the downloaded production release APK package/version does not match the selected release")
+    adb("install", "-r", str(RELEASE_APK), timeout=180)
     adb("shell", "pm", "clear", PACKAGE, timeout=45)
     adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA", timeout=30)
     adb("logcat", "-c", check=False)
@@ -457,17 +463,37 @@ def run_ui_phase() -> None:
     while time.time() < deadline and not app_pid():
         time.sleep(0.5)
     if not app_pid():
-        raise TestFailure("signed app process did not start after launch")
+        raise TestFailure("production-signed release process did not start after launch")
+    note("production signed release install and launch", True,
+         f"published version {VERSION} installed and process is running (uid={app_uid()})")
+
+    # The published release predates the PR's playback-control fix. Uninstall it and test the
+    # current PR candidate, signed with a disposable CI-only key, so this workflow tests the
+    # code under review without claiming that the already-published APK contains those changes.
+    adb("uninstall", PACKAGE, timeout=60)
+    candidate_badging = command([str(aapt2), "dump", "badging", str(APK)])
+    if "package: name='com.yasser.tvdim'" not in candidate_badging or f"versionName='{CANDIDATE_VERSION}'" not in candidate_badging:
+        raise TestFailure("the PR candidate APK package/version does not match its build metadata")
+    adb("install", "-r", str(APK), timeout=180)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA", timeout=30)
+    adb("logcat", "-c", check=False)
+    adb("shell", "monkey", "-p", PACKAGE, "1", timeout=30)
+    deadline = time.time() + 60
+    while time.time() < deadline and not app_pid():
+        time.sleep(0.5)
+    if not app_pid():
+        raise TestFailure("PR candidate app process did not start after launch")
     time.sleep(2)
     ensure_controls_visible()
     uid = app_uid()
-    note("signed APK install and launch", True, f"version {VERSION} installed and process is running (uid={uid})")
+    note("PR candidate install and launch", True,
+         f"candidate version {CANDIDATE_VERSION} installed and process is running (uid={uid})")
 
     tap_text("الإعدادات والوضع")
     tap_text("إعدادات")
     for required in ("إنذار القرب", "تشغيل إنذار القرب", "أصوات التنبيهات", "الحساسية"):
         wait_for_text(required, 20)
-    settings_path = screenshot(f"settings-signed-{VERSION}.png")
+    settings_path = screenshot(f"settings-candidate-{CANDIDATE_VERSION}.png")
     note("settings screen", True, f"live UI hierarchy contains all four section markers; captured {settings_path.name}")
 
     # All alert groups begin at their default-on state on a clean installation.
@@ -626,7 +652,7 @@ def run_ui_phase() -> None:
     if not danger_seen:
         screenshot("danger-not-reached.png")
         raise TestFailure("the face-image camera feed did not reach the signed app's danger screen within 90 seconds")
-    danger_path = screenshot(f"danger-screen-signed-{VERSION}.png")
+    danger_path = screenshot(f"danger-screen-candidate-{CANDIDATE_VERSION}.png")
     if "تشغيل إنذار القرب" in last_xml:
         raise TestFailure("danger screenshot was captured while settings remained open, not as the danger screen")
     note("danger screen", True, f"static ML Kit test-face feed reached visible Arabic خطر; captured real emulator screenshot {danger_path.name}")
@@ -636,9 +662,13 @@ def run_ui_phase() -> None:
 
 def main() -> int:
     global failure
+    if not RELEASE_APK.is_file():
+        print(f"Production release APK missing: {RELEASE_APK}", file=sys.stderr)
+        save_report("FAIL", "production signed release APK file missing")
+        return 2
     if not APK.is_file():
-        print(f"APK missing: {APK}", file=sys.stderr)
-        save_report("FAIL", "signed release APK file missing")
+        print(f"PR candidate APK missing: {APK}", file=sys.stderr)
+        save_report("FAIL", "PR candidate APK file missing")
         return 2
     if not NEUTRAL.is_file():
         print(f"neutral camera fixture missing: {NEUTRAL}", file=sys.stderr)

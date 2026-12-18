@@ -284,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         ui.onWarningTextTry { text ->
             // A test line never talks over a real alert: it waits its turn, and says so plainly.
             val line = WarningText.sanitize(text)
-            val played = say(LineKind.COURTESY, line) { warningPlayer.playProximityAlert() == true }
+            val played = say(LineKind.COURTESY, line) { warningPlayer.playProximityAlert(preview = true) == true }
             updateStatusNotice(when {
                 !played -> "استنى التحذير يخلص وجرّب تاني"
                 speech.voice != SpeechVoice.ARABIC -> "مفيش صوت عربي على الجهاز، فالتطبيق قال التحذير المسجّل"
@@ -348,7 +348,7 @@ class MainActivity : AppCompatActivity() {
         }
         // The same line the alert itself says, so the test is the sound he will actually hear.
         ui.onProximityAlertTest {
-            if (!say(LineKind.COURTESY, warningText) { warningPlayer.playProximityAlert() == true })
+            if (!say(LineKind.COURTESY, warningText) { warningPlayer.playProximityAlert(preview = true) == true })
                 updateStatusNotice("استنى الإنذار يخلص وجرب تاني")
             pokeControls(30000)
         }

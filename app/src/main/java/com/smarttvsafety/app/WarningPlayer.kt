@@ -87,7 +87,7 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     private var stream = 0
     private var ducked = false
-    private enum class PlaybackKind { NONE, DISTANCE, COURTESY, SCREEN_OFF, BLIND, PROXIMITY }
+    private enum class PlaybackKind { NONE, DISTANCE, COURTESY, SCREEN_OFF, BLIND, PROXIMITY, PREVIEW }
     private var playbackKind = PlaybackKind.NONE
     private var focusRequest: AudioFocusRequest? = null
     private val restore = Runnable { endPlayback() }
@@ -157,8 +157,11 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     /**
      * The proximity fallback is spoken audio from the selected calm voice, never the legacy buzzer.
      * SoundPool decoding is asynchronous; startClip keeps the request alive until it is ready.
+     * [preview] is a one-off test from the settings sheet. The camera loop cancels a real proximity
+     * line the moment the child is no longer close, so a preview needs its own kind or the next
+     * frame would silence it right after it starts.
      */
-    fun playProximityAlert(interrupt: Boolean = false): Boolean {
+    fun playProximityAlert(interrupt: Boolean = false, preview: Boolean = false): Boolean {
         if (released) return false
         if (isBusy) {
             if (!interrupt) return false
@@ -167,7 +170,8 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
         val calm = pools(style)[VoiceWarnings.Clip.CALM] ?: return false
         if (calm.ids.isEmpty()) return false
         val slot = if (calm.ids.size > 1) calm.ids.indices.random() else 0
-        return startClip(calm.ids[slot], calm.lenMs.getOrNull(slot) ?: 3000L, PlaybackKind.PROXIMITY)
+        val kind = if (preview) PlaybackKind.PREVIEW else PlaybackKind.PROXIMITY
+        return startClip(calm.ids[slot], calm.lenMs.getOrNull(slot) ?: 3000L, kind)
     }
 
     /** Stop only this proximity line when the child backs away, not a blind-camera warning. */

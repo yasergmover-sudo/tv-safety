@@ -1,8 +1,10 @@
 package com.smarttvsafety.app
 
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
@@ -87,20 +89,45 @@ class SoundStackInstrumentedTest {
                 assertNotEquals("the player is wired to the running activity", null, p)
                 p?.play(VoiceWarnings.Clip.PRAISE, 0)
             }
-            // Backgrounded: the fix under test is that nothing keeps speaking past this point.
-            scenario.moveToState(Lifecycle.State.CREATED)
-            scenario.onActivity { activity ->
-                val p = field(activity, "player") as WarningPlayer?
-                assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
-                val s = field(activity, "spokenWarning") as SpokenWarning?
-                assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
+            // Exercise the actual Android HOME/background path instead of synthesizing lifecycle
+            // states with ActivityScenario.moveToState(CREATED), which leaves API 26 activities
+            // stopped and does not model a user returning from the launcher.
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            assertTrue(
+                "the launcher accepts HOME",
+                instrumentation.uiAutomation.performGlobalAction(
+                    android.app.UiAutomation.GLOBAL_ACTION_HOME
+                ),
+            )
+            var stopped = false
+            val stopDeadline = System.currentTimeMillis() + 8_000
+            while (!stopped && System.currentTimeMillis() < stopDeadline) {
+                scenario.onActivity { activity ->
+                    val p = field(activity, "player") as WarningPlayer?
+                    assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
+                    val s = field(activity, "spokenWarning") as SpokenWarning?
+                    assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
+                    stopped = !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                }
+                if (!stopped) Thread.sleep(100)
             }
-            // ActivityScenario transitions through STARTED before RESUMED on API 26.
-            scenario.moveToState(Lifecycle.State.STARTED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            scenario.onActivity { activity ->
-                assertTrue("the activity returns to the foreground", activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            assertTrue("the activity really entered the background", stopped)
+
+            // Bring the existing task back from the launcher, preserving the original Activity.
+            ctx.startActivity(
+                Intent(ctx, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            )
+            var resumed = false
+            val resumeDeadline = System.currentTimeMillis() + 12_000
+            while (!resumed && System.currentTimeMillis() < resumeDeadline) {
+                scenario.onActivity { activity ->
+                    resumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                }
+                if (!resumed) Thread.sleep(100)
             }
+            assertTrue("the original activity returns to the foreground", resumed)
         }
     }
 

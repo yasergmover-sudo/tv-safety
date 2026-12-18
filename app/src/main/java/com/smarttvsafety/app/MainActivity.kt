@@ -279,12 +279,7 @@ class MainActivity : AppCompatActivity() {
                 pokeControls(30000)
             }
         }
-        ui.onWarningTextCommitted { text ->
-            warningText = WarningText.sanitize(text)
-            prefs.edit().putString(WARNING_TEXT_KEY, warningText).apply()
-            ui.setWarningText(warningText, force = true)
-            pokeControls(30000)
-        }
+        ui.onWarningTextCommitted { text -> saveWarningText(text, syncField = true); pokeControls(30000) }
         ui.onWarningTextTry { text ->
             // A test line never talks over a real alert: it waits its turn, and says so plainly.
             val line = WarningText.sanitize(text)
@@ -478,7 +473,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Stores his warning sentence in one place: the field, the saved preference and the memory the
+     * voice reads can never disagree. On lifecycle pauses the field is left alone so an unfinished
+     * edit is not rewritten under his cursor, but the saved line still moves with it.
+     */
+    private fun saveWarningText(raw: String, syncField: Boolean) {
+        warningText = WarningText.sanitize(raw)
+        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit()
+            .putString(WARNING_TEXT_KEY, warningText)
+            .apply()
+        if (syncField) ui.setWarningText(warningText, force = true)
+    }
+
     override fun onStop() {
+        if (::ui.isInitialized) saveWarningText(ui.warningText(), syncField = false)
         dismissArtwork()
         super.onStop()
     }
@@ -1200,6 +1209,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         foreground = false
+        // A sentence typed but not yet finished is still his setting: keep it before we can be killed.
+        if (::ui.isInitialized) saveWarningText(ui.warningText(), syncField = false)
         // Persist the last rendered frame before the Activity or process can be recreated.
         val position = if (videoPrepared && ::video.isInitialized) video.currentPosition else pendingVideoPositionMs
         getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit()

@@ -1026,7 +1026,10 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onMenuSettings(cb: () -> Unit) = menuSettings.setOnClickListener { hideMenu(); cb() }
     fun onDemo(cb: () -> Unit) = btnDemo.setOnClickListener { cb() }
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
-    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener { distanceField.clearFocus(); warningField.clearFocus(); hideMenu(); cb() } }
+    fun onTapBackground(cb: () -> Unit) { root.setOnClickListener {
+        if (warningField.hasFocus()) commitWarningText()
+        distanceField.clearFocus(); warningField.clearFocus(); hideMenu(); cb()
+    } }
     /** The panel is a sheet: while it is open the safe-distance bar steps aside instead of peeking out from behind. */
     fun settingsShown() = panel.visibility == View.VISIBLE
 
@@ -1064,10 +1067,12 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     fun onSettingsToggle() {
         val open = panel.visibility != View.VISIBLE
+        // Leaving the sheet is a commit, exactly like pressing done on the keyboard.
+        if (!open) commitWarningText()
         panel.visibility = if (open) View.VISIBLE else View.GONE
         chrome.settingsOpen = open
         applyDock()
-        if (!open) { distanceField.clearFocus(); hideKeyboard() }
+        if (!open) { distanceField.clearFocus(); if (warningField.hasFocus()) warningField.clearFocus(); hideKeyboard() }
     }
 
     /** Puts a distance in the number field. Never overwrites what he is typing, unless force is set. */
@@ -1358,14 +1363,27 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     fun warningText(): String = warningField.text.toString()
 
+    private var warningCommitCb: ((String) -> Unit)? = null
+
+    /**
+     * Persists what is in the field right now, if anything is listening. Called when he finishes
+     * typing, closes the sheet, switches settings pages, or leaves the app, so a sentence is never
+     * lost just because he did not press done first.
+     */
+    fun commitWarningText() {
+        val cb = warningCommitCb ?: return
+        cb(warningField.text.toString())
+    }
+
     /** He finished typing: done on the keyboard, or the field lost focus. */
     fun onWarningTextCommitted(cb: (String) -> Unit) {
+        warningCommitCb = cb
         warningField.setOnEditorActionListener { _, actionId, event ->
             val done = actionId == EditorInfo.IME_ACTION_DONE ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            if (done) { cb(warningField.text.toString()); warningField.clearFocus(); true } else false
+            if (done) { commitWarningText(); warningField.clearFocus(); true } else false
         }
-        warningField.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) cb(warningField.text.toString()) }
+        warningField.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) commitWarningText() }
     }
 
     /** «جرّب»: says the sentence in the field right now, before anything is saved. */
@@ -1514,6 +1532,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         }
     }
     private fun closePanels() {
+        if (warningField.hasFocus()) commitWarningText()
         panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
         if (sheetClosable) hideSheet()
         if (distanceField.hasFocus()) { distanceField.clearFocus(); hideKeyboard() }

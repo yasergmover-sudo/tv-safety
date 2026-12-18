@@ -432,6 +432,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         setPadding(dp(18), dp(8), dp(18), dp(8))
         minimumWidth = dp(48); minimumHeight = dp(48)
         contentDescription = "الإعدادات والوضع"
+        tag = "menu-button"
     }
     private val menuCard = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -442,7 +443,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(btnChild, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
     }
     private val topBar = FrameLayout(ctx).apply {
-        val brand = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val brand = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; tag = "brand" }
         val logo = ImageView(ctx).apply { setImageResource(R.drawable.ic_launcher_foreground) }
         brand.addView(logo, LinearLayout.LayoutParams(dp(52), dp(52)))
         brand.addView(tv("  Smart TV", 24f, TEXT, true).apply { setShadowLayer(8f, 0f, 2f, Color.BLACK) })
@@ -772,9 +773,21 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         toggle.trackTintList = android.content.res.ColorStateList.valueOf(if (on) TEAL else 0xFF475569.toInt())
         toggle.thumbTintList = android.content.res.ColorStateList.valueOf(if (on) 0xFF06201C.toInt() else MUTED)
         toggle.contentDescription = "$description ${if (on) "شغال" else "مقفول"}"
-        val label = row.findViewWithTag<TextView>("switch-state") ?: row.getChildAt(1) as TextView
-        label.text = if (on) "شغال" else "مقفول"
-        label.setTextColor(if (on) TEAL else MUTED)
+        // The word beside the row is found by its tag, never by position: the row title is the next
+        // text child, and painting it by index would rename the row instead of its state.
+        val label = row.findViewWithTag<TextView>("switch-state")
+        if (label != null) {
+            label.text = if (on) "شغال" else "مقفول"
+            label.setTextColor(if (on) TEAL else MUTED)
+            // The chip's fill and outline follow the state with the word; it used to keep the
+            // teal on-colours while saying «مقفول».
+            label.background = round(
+                if (on) 0x265EEAD4 else 0x1AFFFFFF,
+                12,
+                if (on) 0x805EEAD4.toInt() else STROKE,
+                1,
+            )
+        }
         row.alpha = 1f
     }
 

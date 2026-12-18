@@ -22,7 +22,7 @@ class DangerEscapeTest {
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
         }

@@ -20,7 +20,7 @@ class UpdateUiTest {
         theme = "android:Theme.Material.NoActionBar",
     )
 
-    private fun ui() = ScreenUi(paparazzi.context, View(paparazzi.context))
+    private fun ui() = ScreenUi(paparazzi.context.withRtlSupport(), View(paparazzi.context.withRtlSupport()))
 
     private fun release(code: Int = 23): ChangelogRelease {
         val file = listOf(File("src/main/assets/changelog.json"), File("app/src/main/assets/changelog.json"))

@@ -773,9 +773,15 @@ class MainActivity : AppCompatActivity() {
             // Android blocks installs from this app: go straight to this app's own permission page.
             ui.setUpdateStatus("افتح الإعداد واسمح بالتثبيت من التطبيق، وبعدها التثبيت هيكمل لوحده", false)
             if (!Updater.openUnknownSources(this)) {
+                // The permission page did not open: there is no install left to finish, so the
+                // request must not keep the automatic download alive.
+                installAfterPermission = false
+                installLaunched = false
+                installRequested = false
                 updateStatusNotice("مقدرتش أفتح شاشة السماح بالتثبيت، افتحها من إعدادات الجهاز")
+            } else {
+                installAfterPermission = true
             }
-            installAfterPermission = true
             return
         }
         progressOpen = true
@@ -817,17 +823,23 @@ class MainActivity : AppCompatActivity() {
             installAfterPermission = true
             ui.setUpdateStatus("اسمح بالتثبيت من التطبيق ده في الشاشة اللي هتفتح، والتثبيت هيكمل لوحده", true)
             if (!Updater.openUnknownSources(this)) {
+                installAfterPermission = false
+                installLaunched = false
+                installRequested = false
                 ui.setUpdateStatus("افتح إعدادات الجهاز واسمح بالتثبيت من التطبيق ده", true)
                 updateStatusNotice("مقدرتش أفتح شاشة السماح بالتثبيت، افتحها من إعدادات الجهاز")
             }
             return
         }
         installAfterPermission = false
+        installLaunched = true
         ui.setUpdateStatus("تم التنزيل. اضغط تثبيت في شاشة أندرويد", true)
         try {
             startActivity(Updater.installIntent(this, f))
         } catch (e: Exception) {
+            // The installer never opened: the user's request is over, not pending forever.
             installLaunched = false
+            installRequested = false
             ui.setUpdateStatus("مقدرتش أفتح شاشة التثبيت", true)
         }
     }
@@ -1164,18 +1176,31 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         foreground = true
         if (autoUpdateOn) updatePoll.run()
+        // Back from the installer without a new version means he cancelled it or it failed. Drop
+        // the request so it cannot keep downloading or relaunch the installer on its own.
+        if (installLaunched && !installAfterPermission) {
+            installLaunched = false
+            installRequested = false
+        }
         // He may have just allowed installs from this app: finish the install he already asked for.
-        if (installAfterPermission && Updater.canInstall(this)) {
-            val file = downloadedApk
-            if (file != null) {
-                installAfterPermission = false
-                launchInstaller(file)
-            } else {
-                pendingUpdate?.let { info ->
-                    progressOpen = true
-                    ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
-                    downloadInBackground(info, installAfter = true)
+        if (installAfterPermission) {
+            installAfterPermission = false
+            if (Updater.canInstall(this)) {
+                val file = downloadedApk
+                if (file != null) {
+                    launchInstaller(file)
+                } else {
+                    pendingUpdate?.let { info ->
+                        installLaunched = false
+                        progressOpen = true
+                        ui.showUpdateProgress(UpdateProgressUi.Downloading(info.version))
+                        downloadInBackground(info, installAfter = true)
+                    }
                 }
+            } else {
+                // Came back from the permission page without granting it: the request is cancelled.
+                installLaunched = false
+                installRequested = false
             }
         }
         // The permission can be taken away while the app is in the background.

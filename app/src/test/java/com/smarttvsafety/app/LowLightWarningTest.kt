@@ -20,7 +20,7 @@ class LowLightWarningTest {
 
     /** A fake video layer standing in for the picture: dark for a dark room, bright for a lit one. */
     private fun ui(darkVideo: Boolean): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val colors = if (darkVideo) intArrayOf(0xFF05070C.toInt(), 0xFF0B1020.toInt(), 0xFF111827.toInt())
         else intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
         val fakeVideo = View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors) }

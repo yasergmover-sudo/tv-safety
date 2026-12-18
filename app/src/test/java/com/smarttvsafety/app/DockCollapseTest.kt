@@ -16,7 +16,7 @@ class DockCollapseTest {
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
         }
@@ -52,7 +52,7 @@ class DockCollapseTest {
     @Test fun dimmingRestoresTheDockEvenIfCollapsed() {
         val s = ui()
         s.setDockCollapsed(true, animate = false)
-        s.render(UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f), animate = false)
+        s.render(UiState(0.46f, false, 29, true, "طفل ٨٧٪", 0.8f), animate = false)
         assertEquals(0.46f, s.dimAlpha(), 0.001f)
         assertTrue(s.dockBarVisible())
         assertFalse(s.dockHandleVisible())

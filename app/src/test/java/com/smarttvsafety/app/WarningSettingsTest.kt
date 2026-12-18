@@ -28,7 +28,7 @@ class WarningSettingsTest {
 
     /** The same placeholder video the other render tests use, so the artwork behind the panel is there. */
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -214,7 +214,8 @@ class WarningSettingsTest {
         s.setDangerScreenEnabled(true)
         s.render(UiState(), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
+        paparazzi.snapshot(layoutScrolled(s, "warning-heading"))
+        assertEquals("media", s.settingsPageShown())
     }
 
     @Test fun warningTextSettingsWithoutAnArabicVoice() {
@@ -225,7 +226,25 @@ class WarningSettingsTest {
         s.setSpeechVoice(SpeechVoice.NO_ARABIC)
         s.render(UiState(), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
+        paparazzi.snapshot(layoutScrolled(s, "warning-heading"))
+        assertEquals("media", s.settingsPageShown())
+    }
+
+    /** Paparazzi lays out during the snapshot, so the list is laid out here first and then scrolled. */
+    private fun layoutScrolled(s: ScreenUi, tag: String): View {
+        val root = s.root
+        val dm = paparazzi.context.resources.displayMetrics
+        // The first pass selects the page that owns the tag; a page that was hidden has no measured
+        // positions yet, so lay out again before scrolling to the real offset inside it.
+        repeat(2) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+            s.scrollSettingsTo(tag)
+        }
+        return root
     }
 
     @Test fun theNewRowDoesNotVibrate() {

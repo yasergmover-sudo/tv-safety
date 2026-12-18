@@ -1,3 +1,11 @@
 # Release automation changes need the repository owner's review before they can merge.
+/.github/ @yasergmover-sudo
 /.github/workflows/ @yasergmover-sudo
 /.github/CODEOWNERS @yasergmover-sudo
+/scripts/ @yasergmover-sudo
+/gradle/ @yasergmover-sudo
+/gradlew @yasergmover-sudo
+/gradlew.bat @yasergmover-sudo
+/build.gradle @yasergmover-sudo
+/app/build.gradle @yasergmover-sudo
+/settings.gradle @yasergmover-sudo

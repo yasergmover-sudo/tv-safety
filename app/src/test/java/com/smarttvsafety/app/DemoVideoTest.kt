@@ -42,7 +42,7 @@ class DemoVideoTest {
     @Test fun demo() {
         // Deliberate local video exports only. The generated frames are not golden fixtures.
         assumeTrue(System.getenv("TV_SAFETY_RENDER_DEMO") == "1")
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val video = FakeVideo(ctx)
         val ui = ScreenUi(ctx, video)
         val note = TextView(ctx).apply {
@@ -81,7 +81,7 @@ class DemoVideoTest {
             if (t < 18) mode = Mode.ALL
             val faces = listOf(FaceObs(1, frac, if (mode == Mode.CHILD_ONLY) score else null))
             val st = ctrl.update(ModeSelector.pick(mode, faces), (f * 1000L / fps) + 1000L)
-            val label = if (mode == Mode.CHILD_ONLY) { if (ModeSelector.isChild(score)) "طفل (%d%%)".format(((score ?: 0.9f) * 100).toInt()) else "كبير (%d%%)".format(97) } else null
+            val label = if (mode == Mode.CHILD_ONLY) { if (ModeSelector.isChild(score)) "طفل ${fmtPercent(((score ?: 0.9f) * 100).toInt())}" else "كبير ${fmtPercent(97)}" } else null
             video.t = t
             ui.setMode(mode)
             ui.render(UiState(dim = st.dim, off = st.off, cm = ProximityController.estimateCm(frac).toInt(), hasFace = true, label = label,

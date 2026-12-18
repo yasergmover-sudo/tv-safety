@@ -26,7 +26,7 @@ class PhoneScreenshotTest {
     )
 
     private fun ui(mode: Mode, state: UiState, panel: Boolean = false, menu: Boolean = false): View {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -44,15 +44,18 @@ class PhoneScreenshotTest {
     @Test fun home() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 58, true, null, 0.4f)))
 
     @Test fun menuOpen() = paparazzi.snapshot(
-        ui(Mode.CHILD_ONLY, UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f), menu = true)
+        ui(Mode.CHILD_ONLY, UiState(0.46f, false, 29, true, "طفل ٨٧٪", 0.8f), menu = true)
     )
 
-    @Test fun settings() = paparazzi.snapshot(
-        ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true)
-    )
+    @Test fun settings() {
+        val s = plainUi()
+        s.onSettingsToggle()
+        s.selectSettingsPage("protection")
+        paparazzi.snapshot(s.root)
+    }
 
     @Test fun updateCheckInSettings() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -81,23 +84,17 @@ class PhoneScreenshotTest {
     }
 
     @Test fun proximityAlertSettings() {
-        val ctx = paparazzi.context
-        val fakeVideo = View(ctx).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
-            )
-        }
-        val s = ScreenUi(ctx, fakeVideo)
-        s.setMode(Mode.ALL)
+        val s = plainUi()
         s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
-        s.render(UiState(), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
+        // A short screen shows only the top of the protection page from the top, so scroll to the
+        // distance control of the proximity alert to get the rest of that section in frame.
+        paparazzi.snapshot(layoutScrolled(s, "distance-heading"))
+        assertTrue(s.settingsPageShown() == "protection")
     }
 
     @Test fun dangerScreen() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -134,7 +131,7 @@ class PhoneScreenshotTest {
     }
 
     private fun plainUi(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -173,7 +170,7 @@ class PhoneScreenshotTest {
     }
 
     @Test fun dangerContentDoesNotOverlapTheHoldPill() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val s = ScreenUi(ctx, View(ctx))
         s.setMode(Mode.ALL)
         s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))

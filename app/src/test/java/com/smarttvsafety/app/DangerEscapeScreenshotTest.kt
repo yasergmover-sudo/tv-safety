@@ -18,7 +18,7 @@ class DangerEscapeScreenshotTest {
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,

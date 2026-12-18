@@ -555,12 +555,20 @@ def scroll_settings(root: ET.Element | None = None, *, toward_bottom: bool = Tru
     assert root is not None
     x1, y1, x2, y2 = scroll_bounds(root)
     x = (x1 + x2) // 2
-    start_y, end_y = (y2 - 28, y1 + 32) if toward_bottom else (y1 + 32, y2 - 28)
-    dev(f"input swipe {x} {start_y} {x} {end_y} 450")
-    time.sleep(0.3)
+    height = y2 - y1
+    # A short, slow drag (about 45% of the panel height) moves the list by clearly less than
+    # one viewport per step. The old 800 px / 450 ms gesture was a fling that could throw the
+    # list past a setting row between two hierarchy dumps, so the row was never seen.
+    step = max(260, min(460, int(height * 0.45)))
+    if toward_bottom:
+        start_y, end_y = y2 - 24, y2 - 24 - step
+    else:
+        start_y, end_y = y1 + 24, y1 + 24 + step
+    dev(f"input swipe {x} {start_y} {x} {end_y} 1100")
+    time.sleep(0.35)
 
 
-def reset_panel_to_top(max_swipes: int = 9) -> ET.Element:
+def reset_panel_to_top(max_swipes: int = 20) -> ET.Element:
     root = settings_tree()
     for _ in range(max_swipes):
         signature = visible_signature(root)
@@ -577,7 +585,7 @@ def check_settings_markers(markers: list[str]) -> list[str]:
     reset_panel_to_top()
     seen: set[str] = set()
     last_signature: tuple[str, ...] | None = None
-    for _ in range(14):
+    for _ in range(28):
         root = settings_tree()
         for node in root.iter("node"):
             if not is_visible(node):
@@ -601,7 +609,10 @@ def check_settings_markers(markers: list[str]) -> list[str]:
 
 def find_node(label: str, *, allow_scroll: bool = False, toward_bottom: bool = True,
               in_panel: bool = False) -> tuple[ET.Element, ET.Element]:
-    for attempt in range(9 if allow_scroll else 1):
+    direction = toward_bottom
+    last_signature: tuple[str, ...] | None = None
+    stalled = 0
+    for attempt in range(20 if allow_scroll else 1):
         root = tree_for(in_panel)
         matches = [n for n in root.iter("node") if node_matches(n, label)]
         for target in matches:
@@ -609,7 +620,14 @@ def find_node(label: str, *, allow_scroll: bool = False, toward_bottom: bool = T
                 return target, root
         if not allow_scroll:
             break
-        scroll_settings(root, toward_bottom=toward_bottom, in_panel=in_panel)
+        signature = visible_signature(root)
+        stalled = stalled + 1 if signature == last_signature else 0
+        last_signature = signature
+        if stalled >= 2:
+            direction = not direction
+            stalled = 0
+            last_signature = None
+        scroll_settings(root, toward_bottom=direction, in_panel=in_panel)
     raise TestFailure(f"uiautomator did not expose visible control {label!r}")
 
 
@@ -627,7 +645,10 @@ def tap_text(label: str, *, allow_scroll: bool = False, toward_bottom: bool = Tr
 
 def switch_for_label(label: str, *, toward_bottom: bool = True,
                      in_panel: bool = False) -> tuple[ET.Element, tuple[int, int, int, int]]:
-    for attempt in range(9):
+    direction = toward_bottom
+    last_signature: tuple[str, ...] | None = None
+    stalled = 0
+    for attempt in range(20):
         root = tree_for(in_panel)
         parents = {child: parent for parent in root.iter("node") for child in parent}
         labels = [n for n in root.iter("node") if n.get("text", "") == label]
@@ -647,9 +668,17 @@ def switch_for_label(label: str, *, toward_bottom: bool = True,
                             and abs(((b[1] + b[3]) - (target_bounds[1] + target_bounds[3])) // 2) < 45):
                         return switch, b
                 ancestor = parents.get(ancestor)
-        if attempt == 8:
+        if attempt == 19:
             break
-        scroll_settings(root, toward_bottom=toward_bottom, in_panel=in_panel)
+        signature = visible_signature(root)
+        stalled = stalled + 1 if signature == last_signature else 0
+        last_signature = signature
+        if stalled >= 2:
+            # The list did not move: we are already at that end, so sweep the other way.
+            direction = not direction
+            stalled = 0
+            last_signature = None
+        scroll_settings(root, toward_bottom=direction, in_panel=in_panel)
     raise TestFailure(f"no visible Switch was paired with label {label!r}")
 
 

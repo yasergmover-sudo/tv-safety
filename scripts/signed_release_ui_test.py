@@ -196,7 +196,9 @@ def dev(cmd: str, *, check: bool = True, timeout: float = 60) -> str:
 
 
 def reset_shell() -> None:
+    global _panel_verified_at
     _SHELL.reset()
+    _panel_verified_at = -1.0
 
 
 def save_bytes(path: pathlib.Path, data: bytes) -> None:
@@ -279,19 +281,16 @@ def panel_scroll(root: ET.Element) -> ET.Element | None:
 
 
 def inside_panel(root: ET.Element, node: ET.Element) -> bool:
+    """True only for a control fully inside the panel while no overlay covers the panel."""
+    if not panel_ready(root):
+        return False
     panel = panel_scroll(root)
     b = bounds(node)
-    if panel is None or b is None:
-        return True
-    pb = bounds(panel)
-    return bool(pb) and b[1] >= pb[1] + 4 and b[3] <= pb[3] - 4  # type: ignore[index]
-
-
-def sheet_close_button(root: ET.Element) -> ET.Element | None:
-    for node in root.iter("node"):
-        if node.get("text", "") in ("تمام", "بعدين") and is_visible(node):
-            return node
-    return None
+    pb = bounds(panel) if panel is not None else None
+    if b is None or pb is None:
+        return False
+    return (b[0] >= pb[0] + 4 and b[2] <= pb[2] - 4
+            and b[1] >= pb[1] + 4 and b[3] <= pb[3] - 4)
 
 
 def scroll_bounds(root: ET.Element) -> tuple[int, int, int, int]:
@@ -319,106 +318,211 @@ def visible_signature(root: ET.Element) -> tuple[str, ...]:
     return tuple(items)
 
 
-_menu_card_open = False
-_panel_poke_at = 0.0
+MENU_BUTTON_DESC = "الإعدادات والوضع"
+MENU_ROWS = ("للجميع", "للأطفال فقط")
+PANEL_TIMER_SECONDS = 30.0  # MainActivity.kt: onMenuButton and onMenuSettings call pokeControls(30000)
+PANEL_FRESH_FOR = 12.0  # refresh before less than 18 s of the verified 30 s timer can remain
+
+_panel_verified_at = -1.0  # time.monotonic() when a verified 30 s poke was sent; -1 = none
 ui_notes: list[str] = []
 
 
-def keep_panel_alive(min_interval: float = 8.0) -> None:
-    """Refresh the controls timer without closing the panel: a tap on the header menu button.
+def menu_card_open(root: ET.Element) -> bool:
+    """True when the header menu card is visible; its mode rows are unique to that card."""
+    return any(is_visible(n) and n.get("text", "") in MENU_ROWS for n in root.iter("node"))
 
-    One tap closes the menu card when it is open; two taps open and close it when it is not.
-    Both paths leave the panel open and restart the app's 30 s controls timeout. The two taps
-    travel in one device command so no dump sits between them.
+
+def sheet_close_button(root: ET.Element) -> ET.Element | None:
+    for node in root.iter("node"):
+        if node.get("text", "") in ("تمام", "بعدين") and is_visible(node):
+            return node
+    return None
+
+
+def panel_ready(root: ET.Element) -> bool:
+    """The settings panel is up and neither a sheet nor the header menu card covers it."""
+    return (panel_scroll(root) is not None and not menu_card_open(root)
+            and sheet_close_button(root) is None)
+
+
+def menu_button_center(root: ET.Element) -> tuple[int, int] | None:
+    for node in root.iter("node"):
+        if node.get("content-desc", "") == MENU_BUTTON_DESC and is_visible(node):
+            return node_center(node)
+    return None
+
+
+def menu_entry_node(root: ET.Element) -> ET.Element | None:
+    """The «إعدادات» row of the header menu card, never the danger screen's hold label."""
+    if not menu_card_open(root):
+        return None
+    for node in root.iter("node"):
+        if node.get("text", "") == "إعدادات" and is_visible(node):
+            return node
+    return None
+
+
+def wait_for_tree(predicate, *, timeout: float = 4.0,
+                  interval: float = 0.2) -> tuple[ET.Element, bool]:
+    """Poll fresh hierarchy dumps until the predicate holds or the timeout elapses."""
+    deadline = time.monotonic() + timeout
+    root = ui_tree()
+    while True:
+        if predicate(root):
+            return root, True
+        if time.monotonic() >= deadline:
+            return root, False
+        time.sleep(interval)
+        root = ui_tree()
+
+
+def ensure_panel_open(max_attempts: int = 8) -> ET.Element:
+    """Bring the settings panel to the front from the live hierarchy, never from stored flags.
+
+    Handles, in order: the changelog/update sheet, the header menu card over the panel, the
+    header menu card alone, controls shown without the panel, and hidden controls. Every tap
+    is followed by a poll of the real tree, and no tap is sent blind while the state is unknown.
     """
-    global _menu_card_open, _panel_poke_at
-    if time.time() - _panel_poke_at < min_interval:
-        return
-    x, y = MENU_BUTTON
-    if _menu_card_open:
-        dev(f"input tap {x} {y}")
-    else:
-        dev(f"input tap {x} {y}; input tap {x} {y}")
-    _menu_card_open = False
-    _panel_poke_at = time.time()
-
-
-def ensure_panel_open(max_attempts: int = 5) -> ET.Element:
-    """Bring the settings panel to the front, whatever the app left on screen.
-
-    Handles, in order: the changelog/update sheet over the panel, the header menu card over
-    the panel, the header menu card alone, and hidden controls (tap centre to wake, then the
-    menu button). Every branch works from a fresh hierarchy dump, not from assumed flags.
-    """
-    global _menu_card_open, _panel_poke_at
+    global _panel_verified_at
     last_action = "none"
     for _ in range(max_attempts):
         root = ui_tree()
+        if panel_ready(root):
+            return root
         close = sheet_close_button(root)
         if close is not None:
             x, y = node_center(close)
-            mx, my = MENU_BUTTON
-            dev(f"input tap {x} {y}; input tap {mx} {my}")
-            _menu_card_open = True
-            _panel_poke_at = time.time()
-            last_action = f"closed sheet with {close.get('text')!r} and opened header menu"
-            note_text = f"changelog/update sheet appeared and was closed with {close.get('text')!r}"
+            dev(f"input tap {x} {y}")
+            label = close.get("text", "")
+            last_action = f"tapped {label!r} to close the sheet"
+            note_text = f"changelog/update sheet appeared and was closed with {label!r}"
             if note_text not in ui_notes:
                 ui_notes.append(note_text)
-            time.sleep(0.4)
+            # onWhatsNewClose / onUpdateProgressLater call pokeControls(): only the 6 s timeout.
+            _panel_verified_at = -1.0
+            _, dismissed = wait_for_tree(lambda r: sheet_close_button(r) is None, timeout=4.0)
+            if not dismissed:
+                last_action += " (sheet still visible after the tap)"
             continue
-        panel = panel_scroll(root)
-        menu_entry = next((n for n in root.iter("node")
-                           if n.get("text", "") == "إعدادات" and is_visible(n)), None)
-        if panel is not None and menu_entry is not None:
-            mx, my = MENU_BUTTON
-            dev(f"input tap {mx} {my}")
-            _menu_card_open = False
-            _panel_poke_at = time.time()
-            last_action = "closed header menu card over the panel"
-            time.sleep(0.3)
-            root = ui_tree()
-            if panel_scroll(root) is not None and sheet_close_button(root) is None:
-                return root
-            continue
-        if panel is not None:
-            if time.time() - _panel_poke_at > 8:
-                mx, my = MENU_BUTTON
-                dev(f"input tap {mx} {my}; input tap {mx} {my}")
-                _menu_card_open = False
-                _panel_poke_at = time.time()
-                last_action = "refreshed controls timer via menu button"
-                time.sleep(0.3)
-                root = ui_tree()
-                if panel_scroll(root) is not None and sheet_close_button(root) is None:
+        if menu_card_open(root):
+            if panel_scroll(root) is not None:
+                # Menu card over the open panel: one menu-button tap closes only the card and
+                # restarts the 30 s timer (onMenuButton). Never tap the row here: onMenuSettings
+                # calls onSettingsToggle(), which would close the already-open panel.
+                pos = menu_button_center(root)
+                if pos is None:
+                    last_action = "menu card is open over the panel but its button is not in the tree"
+                    continue
+                tapped_at = time.monotonic()
+                dev(f"input tap {pos[0]} {pos[1]}")
+                root, ready = wait_for_tree(panel_ready, timeout=5.0)
+                if ready:
+                    _panel_verified_at = tapped_at
+                    return root
+                last_action = "menu card over the panel did not close after the menu-button tap"
+                continue
+            entry = menu_entry_node(root)
+            if entry is not None:
+                x, y = node_center(entry)
+                tapped_at = time.monotonic()
+                dev(f"input tap {x} {y}")
+                last_action = "chose إعدادات from the header menu"
+                root, ready = wait_for_tree(panel_ready, timeout=5.0)
+                if ready:
+                    _panel_verified_at = tapped_at  # onMenuSettings calls pokeControls(30000)
                     return root
                 continue
-            return root
-        if menu_entry is not None:
-            x, y = node_center(menu_entry)
-            dev(f"input tap {x} {y}")
-            _menu_card_open = False
-            _panel_poke_at = time.time()
-            last_action = "chose إعدادات from the header menu"
-            time.sleep(0.5)
+            pos = menu_button_center(root)
+            if pos is not None:
+                dev(f"input tap {pos[0]} {pos[1]}")
+                last_action = "closed the header menu card with its own button"
+                wait_for_tree(lambda r: not menu_card_open(r), timeout=4.0)
+                continue
+        pos = menu_button_center(root)
+        if pos is not None:
+            dev(f"input tap {pos[0]} {pos[1]}")
+            last_action = "opened the header menu"
+            wait_for_tree(menu_card_open, timeout=4.0)
             continue
+        # No panel, no menu card and no header button: controls are hidden. A tap on the video
+        # calls pokeControls() (6 s) and brings the header back; only then tap its menu button.
         cx, cy = CENTER
-        mx, my = MENU_BUTTON
-        dev(f"input tap {cx} {cy}; input tap {mx} {my}")
-        _menu_card_open = True
-        _panel_poke_at = time.time()
-        last_action = "woke hidden controls and opened header menu"
-        time.sleep(0.4)
+        dev(f"input tap {cx} {cy}")
+        last_action = "tapped the video to wake hidden controls"
+        _panel_verified_at = -1.0
+        wait_for_tree(lambda r: menu_button_center(r) is not None, timeout=4.0)
     raise TestFailure(f"could not bring settings panel to the foreground after {max_attempts} attempts; "
                       f"last action: {last_action}")
 
 
-def settings_tree() -> ET.Element:
-    """A hierarchy dump with the settings panel open (re-opens it if a sheet/auto-hide hid it)."""
-    root = ui_tree()
-    if sheet_close_button(root) is None and panel_scroll(root) is not None:
+def refresh_panel_timer(root: ET.Element | None = None) -> ET.Element:
+    """Refresh the panel's 30 s controls timer through a read-back menu-button toggle.
+
+    The first tap opens the header card; only after the live tree shows the card is the second
+    tap sent to close it. Both taps run onMenuButton → pokeControls(30000). The returned tree
+    proves the panel is still in front with the card closed. The timestamp is the moment the
+    closing tap was sent (the device cannot post the timer earlier), so the remaining lifetime
+    is a lower bound, not a guess.
+    """
+    global _panel_verified_at
+    if root is None or not panel_ready(root):
+        root = ensure_panel_open()
+    last_state = "unknown"
+    for _ in range(3):
+        if not panel_ready(root):
+            root = ensure_panel_open()
+        pos = menu_button_center(root)
+        if pos is None:
+            last_state = "menu button not in the tree"
+            root = ui_tree()
+            continue
+        dev(f"input tap {pos[0]} {pos[1]}")
+        root, opened = wait_for_tree(menu_card_open, timeout=5.0)
+        if not opened:
+            last_state = "header menu card did not open after the first tap"
+            root = ui_tree()
+            continue
+        pos = menu_button_center(root)
+        if pos is None:
+            last_state = "menu button missing while the card was open"
+            root = ui_tree()
+            continue
+        closing_tap_at = time.monotonic()
+        dev(f"input tap {pos[0]} {pos[1]}")
+        root, closed = wait_for_tree(panel_ready, timeout=5.0)
+        if not closed:
+            last_state = "panel did not return to the clean state after the second tap"
+            continue
+        _panel_verified_at = closing_tap_at
         return root
-    return ensure_panel_open()
+    raise TestFailure(f"could not verify the settings controls timer via the header menu: {last_state}")
+
+
+def panel_tree() -> ET.Element:
+    """Live tree of the settings panel, repaired if hidden and with a verified timer window."""
+    root = ui_tree()
+    if not panel_ready(root):
+        root = ensure_panel_open()
+    age = (time.monotonic() - _panel_verified_at) if _panel_verified_at >= 0 else float("inf")
+    if age > PANEL_FRESH_FOR:
+        root = refresh_panel_timer(root)
+    return root
+
+
+def settings_tree() -> ET.Element:
+    """A hierarchy dump with the settings panel cleanly in front (repairs it if needed)."""
+    return panel_tree()
+
+
+def keep_panel_alive() -> ET.Element:
+    """Read the live panel state and only touch it through verified transitions.
+
+    Replaces the old time-guess helper: there is no stored "menu is open" flag and no
+    min_interval. A missing panel is reopened via ensure_panel_open(); a panel whose 30 s
+    timer window is stale is refreshed through refresh_panel_timer(), which polls the tree
+    after every tap and records the timestamp before the closing tap is sent.
+    """
+    return panel_tree()
 
 
 def tree_for(in_panel: bool) -> ET.Element:
@@ -427,12 +531,14 @@ def tree_for(in_panel: bool) -> ET.Element:
 
 def scroll_settings(root: ET.Element | None = None, *, toward_bottom: bool = True,
                     in_panel: bool = True) -> None:
-    if root is None:
-        root = settings_tree() if in_panel else ui_tree()
-    elif in_panel and panel_scroll(root) is None:
-        root = settings_tree()
     if in_panel:
-        keep_panel_alive()
+        fresh = (root is not None and panel_ready(root) and _panel_verified_at >= 0
+                 and time.monotonic() - _panel_verified_at <= PANEL_FRESH_FOR)
+        if not fresh:
+            root = panel_tree()
+    elif root is None:
+        root = ui_tree()
+    assert root is not None
     x1, y1, x2, y2 = scroll_bounds(root)
     x = (x1 + x2) // 2
     start_y, end_y = (y2 - 28, y1 + 32) if toward_bottom else (y1 + 32, y2 - 28)
@@ -482,8 +588,6 @@ def check_settings_markers(markers: list[str]) -> list[str]:
 def find_node(label: str, *, allow_scroll: bool = False, toward_bottom: bool = True,
               in_panel: bool = False) -> tuple[ET.Element, ET.Element]:
     for attempt in range(9 if allow_scroll else 1):
-        if in_panel:
-            keep_panel_alive()
         root = tree_for(in_panel)
         matches = [n for n in root.iter("node") if node_matches(n, label)]
         for target in matches:
@@ -510,8 +614,6 @@ def tap_text(label: str, *, allow_scroll: bool = False, toward_bottom: bool = Tr
 def switch_for_label(label: str, *, toward_bottom: bool = True,
                      in_panel: bool = False) -> tuple[ET.Element, tuple[int, int, int, int]]:
     for attempt in range(9):
-        if in_panel:
-            keep_panel_alive()
         root = tree_for(in_panel)
         parents = {child: parent for parent in root.iter("node") for child in parent}
         labels = [n for n in root.iter("node") if n.get("text", "") == label]
@@ -658,10 +760,33 @@ def focus_entries(text: str, package: str, uid: str) -> int:
     return count
 
 
-def focus_events_from_logcat(text: str, uid: str, pid: str) -> tuple[int, int]:
-    """Count MediaFocusControl's request/abandon log lines for this uid/pid."""
-    requests = len(re.findall(rf"requestAudioFocus\(\) from uid/pid {re.escape(uid)}/{re.escape(pid)}\b", text))
-    abandons = len(re.findall(rf"abandonAudioFocus\(\) from uid/pid {re.escape(uid)}/{re.escape(pid)}\b", text))
+def focus_events_from_logcat(text: str, uid: str, pid: str, *,
+                             since: str | None = None) -> tuple[int, int]:
+    """Count MediaFocusControl's request/abandon log lines for this uid/pid.
+
+    `since` is the device wall clock "MM-DD HH:MM:SS" read immediately before the test tap;
+    when given, only lines stamped at or after it are counted so a request logged at app
+    launch can never be mistaken for the test button starting playback. API 26 logs
+    requests at info level but may log abandons only in verbose builds, so abandons are
+    supporting evidence; completion is judged from dumpsys focus/track baselines.
+    """
+    requests = 0
+    abandons = 0
+    for line in text.splitlines():
+        stamp = re.match(r"^(\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)\s", line)
+        if since is not None and (stamp is None or stamp.group(1) < since):
+            continue
+        same_uid_pid = bool(
+            re.search(rf"\buid/pid\s+{re.escape(uid)}/{re.escape(pid)}\b", line)
+            or (re.search(rf"\buid[=:\s]+{re.escape(uid)}\b", line)
+                and re.search(rf"\bpid[=:\s]+{re.escape(pid)}\b", line))
+        )
+        if not same_uid_pid:
+            continue
+        if re.search(r"\brequestAudioFocus(?:Request)?\b", line):
+            requests += 1
+        if re.search(r"\babandonAudioFocus(?:Request)?\b", line):
+            abandons += 1
     return requests, abandons
 
 
@@ -827,6 +952,7 @@ def save_report(status: str, error: str | None = None) -> None:
 
 
 def run_ui_phase() -> None:
+    global _panel_verified_at
     launch_emulator(f"imagefile:{NEUTRAL}", wipe=True)
     # First verify that the published production-signed release still installs and launches.
     aapt2 = ANDROID_HOME / "build-tools/34.0.0/aapt2"
@@ -899,86 +1025,132 @@ def run_ui_phase() -> None:
 
     # Stage 4: «اختبار صوت الإنذار» must enter the real playback path: AudioService grants
     # audio focus to this uid/pid, AudioFlinger carries a track owned by the app, and both return
-    # to their pre-test state when the clip ends. A device-side sampler snapshots both services
-    # for ~30 s because a clip lasts 1.4-4.3 s and a single dump can miss it.
+    # to their pre-test state when the clip ends. The button coordinates are computed only after
+    # the baseline snapshot, the push and the sampler start; every tap is followed by read-back
+    # checks. A device-side sampler snapshots both services concurrently for ~30 s because a clip
+    # lasts 1.4-4.3 s and a single dump can miss it.
     uid = app_uid()
-    pid = app_pid()
-    if not pid:
-        raise TestFailure("app process disappeared before audio test")
-    test_button, _ = find_node("اختبار صوت الإنذار", allow_scroll=True, toward_bottom=True, in_panel=True)
-    tx, ty = node_center(test_button)
-    adb("logcat", "-c", check=False)
-    focus_before, flinger_before = audio_snapshot("before")
-    base_focus = focus_entries(focus_before, PACKAGE, uid)
-    base_tracks = len(active_audio_tracks(flinger_before, pid))
-    sampler_script = (
-        "start=$(cut -d. -f1 /proc/uptime)\n"
-        "end=$((start + 30))\n"
-        "i=0\n"
-        "while :; do\n"
-        "  now=$(cut -d. -f1 /proc/uptime)\n"
-        "  [ \"$now\" -ge \"$end\" ] && break\n"
-        "  i=$((i+1))\n"
-        "  echo \"===SNAP $i $(cat /proc/uptime)\"\n"
-        "  echo \"---FOCUS\"\n"
-        "  dumpsys audio\n"
-        "  echo \"---FLINGER\"\n"
-        "  dumpsys media.audio_flinger\n"
-        "  sleep 0.2\n"
-        "done\n"
-        "echo \"===SAMPLE_DONE\"\n"
-    )
-    sampler_path = ARTIFACT_DIR / "audio_sample.sh"
-    save_bytes(sampler_path, sampler_script.encode("utf-8"))
-    adb("push", str(sampler_path), "/data/local/tmp/audio_sample.sh", timeout=60)
-    dev("rm -f /data/local/tmp/audio-sample.done /data/local/tmp/audio-sample.txt")
-    dev("(sh /data/local/tmp/audio_sample.sh > /data/local/tmp/audio-sample.txt 2>&1 < /dev/null; "
-        "echo done > /data/local/tmp/audio-sample.done) < /dev/null > /dev/null 2>&1 &", timeout=15)
-    keep_panel_alive()
-    dev(f"input tap {tx} {ty}")
-    sample_raw = dev("while [ ! -f /data/local/tmp/audio-sample.done ]; do sleep 1; done; "
-                     "cat /data/local/tmp/audio-sample.txt", timeout=150)
-    (ARTIFACT_DIR / "audio-sample.txt").write_text(sample_raw, encoding="utf-8")
-    logcat_text = adb("logcat", "-d", "-v", "threadtime", "-b", "all", timeout=60)
-    (ARTIFACT_DIR / "audio-test-logcat.txt").write_text(logcat_text, encoding="utf-8")
-    requests, abandons = focus_events_from_logcat(logcat_text, uid, pid)
-    peak_focus = base_focus
-    peak_tracks = base_tracks
-    last_focus = base_focus
-    last_tracks = base_tracks
-    snapshots = 0
-    for chunk in sample_raw.split("===SNAP ")[1:]:
-        if "---FOCUS" not in chunk or "---FLINGER" not in chunk:
-            continue
-        focus_part, flinger_part = chunk.split("---FLINGER", 1)
-        focus_part = focus_part.split("---FOCUS", 1)[1]
-        flinger_part = flinger_part.split("===SAMPLE_DONE", 1)[0]
-        snapshots += 1
-        last_focus = focus_entries(focus_part, PACKAGE, uid)
-        last_tracks = len(active_audio_tracks(flinger_part, pid))
-        peak_focus = max(peak_focus, last_focus)
-        peak_tracks = max(peak_tracks, last_tracks)
-    started = requests >= 1 or peak_focus > base_focus or peak_tracks > base_tracks
-    evidence = (f"focus logcat requests={requests} abandons={abandons}; focus-stack entries "
-                f"base={base_focus} peak={peak_focus}; active tracks pid={pid} base={base_tracks} "
-                f"peak={peak_tracks} last={last_tracks}; snapshots={snapshots}")
-    if not started:
-        busy = "no busy notice seen"
-        try:
-            texts = " ".join(n.get("text", "") for n in ui_tree().iter("node"))
-            if "استنى الإنذار يخلص وجرب تاني" in texts:
-                busy = "app showed the 'wait for the alert to finish' busy notice"
-            elif "مفيش صوت عربي" in texts:
-                busy = "app showed the missing-Arabic-voice notice (recorded fallback is expected here)"
-        except TestFailure as exc:
-            busy = f"could not read UI for busy notice: {exc}"
-        raise TestFailure(f"manual sound test did not start playback ({busy}); {evidence}")
-    completed = (requests >= 1 and abandons >= 1) or (
-        snapshots > 0 and last_focus <= base_focus and last_tracks <= base_tracks)
-    if not completed:
-        raise TestFailure(f"manual sound test did not release focus/track back to baseline; {evidence}")
-    note("manual sound test", True,
-         f"SoundPool playback of «اختبار صوت الإنذار» observed for uid/pid {uid}/{pid}; {evidence}")
+    for attempt in range(1, 3):
+        suffix = "" if attempt == 1 else f"-attempt{attempt}"
+        pid = app_pid()
+        if not pid:
+            raise TestFailure("app process disappeared before audio test")
+        adb("logcat", "-c", check=False)
+        keep_panel_alive()
+        focus_before, flinger_before = audio_snapshot(f"before{suffix}")
+        base_focus = focus_entries(focus_before, PACKAGE, uid)
+        base_tracks = len(active_audio_tracks(flinger_before, pid))
+        sampler_script = (
+            "start=$(cut -d. -f1 /proc/uptime)\n"
+            "end=$((start + 30))\n"
+            "i=0\n"
+            "while :; do\n"
+            "  now=$(cut -d. -f1 /proc/uptime)\n"
+            "  [ \"$now\" -ge \"$end\" ] && break\n"
+            "  i=$((i+1))\n"
+            "  echo \"===SNAP $i $(cat /proc/uptime)\"\n"
+            "  dumpsys audio > /data/local/tmp/audio-chunk-focus.$$ 2>&1 &\n"
+            "  p1=$!\n"
+            "  dumpsys media.audio_flinger > /data/local/tmp/audio-chunk-flinger.$$ 2>&1 &\n"
+            "  p2=$!\n"
+            "  wait \"$p1\"; wait \"$p2\"\n"
+            "  echo \"---FOCUS\"\n"
+            "  cat /data/local/tmp/audio-chunk-focus.$$\n"
+            "  echo \"---FLINGER\"\n"
+            "  cat /data/local/tmp/audio-chunk-flinger.$$\n"
+            "  sleep 0.2\n"
+            "done\n"
+            "echo \"===SAMPLE_DONE\"\n"
+        )
+        sampler_path = ARTIFACT_DIR / "audio_sample.sh"
+        save_bytes(sampler_path, sampler_script.encode("utf-8"))
+        adb("push", str(sampler_path), "/data/local/tmp/audio_sample.sh", timeout=60)
+        dev("rm -f /data/local/tmp/audio-sample.done /data/local/tmp/audio-sample.txt")
+        dev("(sh /data/local/tmp/audio_sample.sh > /data/local/tmp/audio-sample.txt 2>&1 < /dev/null; "
+            "echo done > /data/local/tmp/audio-sample.done) < /dev/null > /dev/null 2>&1 &", timeout=15)
+        sampler_deadline = time.monotonic() + 20.0
+        while True:
+            probe = dev("cat /data/local/tmp/audio-sample.txt 2>/dev/null", check=False, timeout=20)
+            if "===SNAP 1" in probe:
+                break
+            if time.monotonic() >= sampler_deadline:
+                raise TestFailure("device audio sampler did not emit ===SNAP 1 within 20 s before the test tap")
+            time.sleep(0.25)
+        # Compute the tap target only now: after the baseline snapshot, the push and the sampler
+        # start. A panel repair, scroll or timer refresh in between cannot leave a stale point.
+        keep_panel_alive()
+        test_button, tap_tree = find_node("اختبار صوت الإنذار", allow_scroll=True,
+                                          toward_bottom=True, in_panel=True)
+        tx, ty = node_center(test_button)
+        (ARTIFACT_DIR / f"audio-tap-tree{suffix}.xml").write_text(
+            ET.tostring(tap_tree, encoding="unicode"), encoding="utf-8")
+        tap_clock = dev("date '+%m-%d %H:%M:%S'; cut -d' ' -f1 /proc/uptime").splitlines()
+        tap_device_wall = tap_clock[0].strip() if tap_clock else ""
+        tap_device_uptime = tap_clock[1].strip() if len(tap_clock) > 1 else ""
+        if not tap_device_wall:
+            raise TestFailure("could not read the device clock for the audio test tap timestamp")
+        tap_at = time.monotonic()
+        dev(f"input tap {tx} {ty}")
+        _panel_verified_at = tap_at  # onProximityAlertTest calls pokeControls(30000)
+        (ARTIFACT_DIR / f"audio-tap{suffix}.txt").write_text(
+            f"host_monotonic={tap_at:.3f}\ndevice_wall={tap_device_wall}\n"
+            f"device_uptime={tap_device_uptime}\ntap=({tx},{ty})\n", encoding="utf-8")
+        keep_panel_alive()
+        sample_raw = dev("while [ ! -f /data/local/tmp/audio-sample.done ]; do sleep 1; done; "
+                         "cat /data/local/tmp/audio-sample.txt", timeout=150)
+        (ARTIFACT_DIR / f"audio-sample{suffix}.txt").write_text(sample_raw, encoding="utf-8")
+        time.sleep(3.0)
+        focus_after, flinger_after = audio_snapshot(f"after{suffix}")
+        after_focus = focus_entries(focus_after, PACKAGE, uid)
+        after_tracks = len(active_audio_tracks(flinger_after, pid))
+        logcat_text = adb("logcat", "-d", "-v", "threadtime", "-b", "all", timeout=60)
+        (ARTIFACT_DIR / f"audio-test-logcat{suffix}.txt").write_text(logcat_text, encoding="utf-8")
+        requests, abandons = focus_events_from_logcat(logcat_text, uid, pid, since=tap_device_wall)
+        peak_focus = base_focus
+        peak_tracks = base_tracks
+        last_focus = base_focus
+        last_tracks = base_tracks
+        snapshots = 0
+        for chunk in sample_raw.split("===SNAP ")[1:]:
+            if "---FOCUS" not in chunk or "---FLINGER" not in chunk:
+                continue
+            focus_part, flinger_part = chunk.split("---FLINGER", 1)
+            focus_part = focus_part.split("---FOCUS", 1)[1]
+            flinger_part = flinger_part.split("===SAMPLE_DONE", 1)[0]
+            snapshots += 1
+            last_focus = focus_entries(focus_part, PACKAGE, uid)
+            last_tracks = len(active_audio_tracks(flinger_part, pid))
+            peak_focus = max(peak_focus, last_focus)
+            peak_tracks = max(peak_tracks, last_tracks)
+        started = ((peak_focus > base_focus or peak_tracks > base_tracks)
+                   and requests >= 1)
+        returned_to_baseline = (last_focus <= base_focus and last_tracks <= base_tracks
+                                and after_focus <= base_focus and after_tracks <= base_tracks)
+        completed = snapshots > 0 and requests >= 1 and returned_to_baseline
+        evidence = (f"focus logcat since {tap_device_wall}: requests={requests} abandons={abandons}; "
+                    f"focus-stack entries base={base_focus} peak={peak_focus} last={last_focus} "
+                    f"after={after_focus}; active tracks pid={pid} base={base_tracks} "
+                    f"peak={peak_tracks} last={last_tracks} after={after_tracks}; "
+                    f"snapshots={snapshots}; tap_at={tap_at:.3f} device_uptime={tap_device_uptime}")
+        if not started:
+            if attempt == 1:
+                ensure_panel_open()
+                continue
+            busy = "no busy notice seen"
+            try:
+                texts = " ".join(n.get("text", "") for n in ui_tree().iter("node"))
+                if "استنى الإنذار يخلص وجرب تاني" in texts:
+                    busy = "app showed the 'wait for the alert to finish' busy notice"
+                elif "مفيش صوت عربي" in texts:
+                    busy = "app showed the missing-Arabic-voice notice (recorded fallback is expected here)"
+            except TestFailure as exc:
+                busy = f"could not read UI for busy notice: {exc}"
+            raise TestFailure(f"manual sound test did not start playback ({busy}); {evidence}")
+        if not completed:
+            raise TestFailure(f"manual sound test did not release focus/track back to baseline; {evidence}")
+        note("manual sound test", True,
+             f"SoundPool playback of «اختبار صوت الإنذار» observed for uid/pid {uid}/{pid}; {evidence}")
+        break
 
     # Stage 5: the four sound-group switches under «صوت التنبيهات». Each starts on, turns off
     # and back on, and each toggle must leave the other three preferences untouched.

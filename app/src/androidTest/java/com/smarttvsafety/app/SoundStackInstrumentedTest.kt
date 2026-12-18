@@ -10,7 +10,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,10 +86,16 @@ class SoundStackInstrumentedTest {
     @Test fun theAppGoesToTheBackgroundAndComesBackWithNothingStillTalking() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.RESUMED)
+            var original: MainActivity? = null
             scenario.onActivity { activity ->
+                original = activity
                 val p = field(activity, "player") as WarningPlayer?
-                assertNotEquals("the player is wired to the running activity", null, p)
-                p?.play(VoiceWarnings.Clip.PRAISE, 0)
+                assertNotNull("the player is wired to the running activity", p)
+                val player = p!!
+                assertTrue("the praise clip is accepted by the real SoundPool",
+                    player.play(VoiceWarnings.Clip.PRAISE, 0))
+                assertTrue("the clip is actually playing before HOME", player.isBusy)
+                assertFalse("a praise clip is not the proximity alert", player.isProximityPlaying)
             }
             // Exercise the actual Android HOME/background path instead of synthesizing lifecycle
             // states with ActivityScenario.moveToState(CREATED), which leaves API 26 activities
@@ -112,9 +120,14 @@ class SoundStackInstrumentedTest {
             // to stop playback and speech before these assertions sample the real players.
             scenario.onActivity { activity ->
                 val p = field(activity, "player") as WarningPlayer?
-                assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
+                assertNotNull("the player is still wired after the app leaves the screen", p)
+                val player = p!!
+                assertFalse("nothing keeps playing after the app leaves the screen", player.isBusy)
+                assertFalse("no proximity alert keeps ringing after the app leaves the screen",
+                    player.isProximityPlaying)
                 val s = field(activity, "spokenWarning") as SpokenWarning?
-                assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
+                assertNotNull("the speech wrapper is still wired after the app leaves the screen", s)
+                assertFalse("nothing keeps speaking after the app leaves the screen", s!!.isSpeaking)
             }
 
             // Bring the existing task back from the launcher, preserving the original Activity.
@@ -141,10 +154,16 @@ class SoundStackInstrumentedTest {
             }
             assertTrue("the original activity returns to the foreground", resumed)
             scenario.onActivity { activity ->
+                assertNotNull("the original activity was captured before HOME", original)
+                assertSame("the same activity instance returns, not a recreated one", original, activity)
                 val p = field(activity, "player") as WarningPlayer?
-                assertFalse("coming back does not restart the warning", p?.isBusy == true)
+                assertNotNull("the player is still wired after returning to the foreground", p)
+                val player = p!!
+                assertFalse("coming back does not restart the warning", player.isBusy)
+                assertFalse("coming back does not restart the proximity alert", player.isProximityPlaying)
                 val s = field(activity, "spokenWarning") as SpokenWarning?
-                assertFalse("coming back does not restart the speech", s?.isSpeaking == true)
+                assertNotNull("the speech wrapper is still wired after returning to the foreground", s)
+                assertFalse("coming back does not restart the speech", s!!.isSpeaking)
             }
         }
     }

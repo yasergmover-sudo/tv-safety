@@ -17,10 +17,11 @@ android {
             if (requestedAbi != null) {
                 abiFilters requestedAbi
             } else {
-                // 0.4.26 ships ARM32 only. To bring the other builds back later, put
-                // 'arm64-v8a', 'armeabi-v7a', 'x86_64' back on the next line (and set
-                // RELEASE_ABIS in .github/workflows/sign-release.yml to "arm32 arm64 x86_64 universal").
-                abiFilters 'armeabi-v7a'
+                // Default debug/CI builds keep all ABIs so the emulator checks and the PR candidate
+                // UI test can run on x86_64 alongside ARM. Published 0.4.26 release assets stay
+                // ARM32-only: sign-release.yml builds each RELEASE_ABIS entry explicitly with
+                // -PtargetAbi=<abi> (currently arm32) rather than relying on the default filter.
+                abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
             }
         }
     }

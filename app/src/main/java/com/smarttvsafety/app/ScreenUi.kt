@@ -1269,7 +1269,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         dock.visibility = if (chrome.dockVisible) View.VISIBLE else View.GONE
         statusCard.visibility = if (chrome.dockExpanded) View.VISIBLE else View.GONE
         chevron.visibility = if (chrome.dockCanToggle) View.VISIBLE else View.GONE
-        chevron.text = if (chrome.dockCollapsed) "\u25B4" else "\u25BE"
+        chevron.setTextIfChanged(if (chrome.dockCollapsed) "\u25B4" else "\u25BE")
         chevron.contentDescription = if (chrome.dockCollapsed) "افتح شريط المسافة الآمنة" else "اخفي شريط المسافة الآمنة"
     }
     fun dockCollapsed() = chrome.dockCollapsed
@@ -1533,7 +1533,10 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun controlsVisible() = topBar.visibility == View.VISIBLE
     fun scrimsVisible() = topScrim.visibility == View.VISIBLE || bottomScrim.visibility == View.VISIBLE
     fun safetyScreenVisible() = offView.visibility == View.VISIBLE
-    fun showNotice(t: String?) { notice.text = t ?: ""; notice.visibility = if (t == null) View.GONE else View.VISIBLE }
+    fun showNotice(t: String?) {
+        notice.setTextIfChanged(t ?: "")
+        notice.visibility = if (t == null) View.GONE else View.VISIBLE
+    }
     fun lowLightShown() = lowLightChip.visibility == View.VISIBLE
     fun statusLine() = statusText.text.toString()
 
@@ -1614,15 +1617,16 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         }
         applyDock()
         lowLightChip.visibility = if (lowLightActive && !s.off) View.VISIBLE else View.GONE
-        offDist.text = if (s.off && s.cm != null) "≈ ${s.cm} سم" else ""
+        offDist.setTextIfChanged(if (s.off && s.cm != null) "≈ ${s.cm} سم" else "")
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())
-        statusText.text = txt; statusText.setTextColor(col)
+        statusText.setTextIfChanged(txt)
+        if (statusText.currentTextColor != col) statusText.setTextColor(col)
         val parts = ArrayList<String>()
         if (!s.hasFace) parts.add("مفيش وجه ظاهر") else {
             parts.add("تعتيم ${(d * 100).toInt().let { if (s.off) 100 else it }} بالمية")
             s.label?.let { parts.add(it) }
         }
-        detailText.text = parts.joinToString("   |   ")
+        detailText.setTextIfChanged(parts.joinToString("   |   "))
         gauge.contentDescription = if (s.hasFace && s.cm != null)
             "المسافة المقدرة بين الوجه والشاشة حوالي ${s.cm} سنتيمتر"
         else "لا يوجد وجه ظاهر أمام الكاميرا لعرض تقدير المسافة"
@@ -1635,3 +1639,13 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 /** Tiny helper so the off screen can use a plain colour drawable. */
 @Suppress("FunctionName")
 private fun ColorDrawableCompat(c: Int) = android.graphics.drawable.ColorDrawable(c)
+
+/**
+ * The camera pipeline calls render() on every analyzed frame, and TextView.setText() posts an
+ * accessibility content-changed event even when the text is unchanged. Skipping no-op writes keeps
+ * the hierarchy reachable by uiautomator (which waits for an idle event stream) and avoids feeding
+ * accessibility services identical content several times a second.
+ */
+private fun TextView.setTextIfChanged(value: CharSequence) {
+    if (text?.toString() != value.toString()) text = value
+}

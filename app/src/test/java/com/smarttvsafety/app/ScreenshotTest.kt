@@ -184,10 +184,10 @@ class ScreenshotTest {
 
     @Test fun whatsNewShowsTheCurrentReleaseAndItsRepairNotes() {
         val release = changelogRelease()
-        assertEquals("0.4.24", release.versionName)
-        assertEquals(30, release.versionCode)
-        assertTrue(release.changed.any { it.contains("لوحة الإعدادات") })
-        assertTrue(release.fixed.any { it.contains("صوت الزن القديم") })
+        assertEquals("0.4.25", release.versionName)
+        assertEquals(31, release.versionCode)
+        assertTrue(release.changed.any { it.contains("عناصر التحكم") })
+        assertTrue(release.fixed.any { it.contains("استعادة حالة التشغيل") })
         val s = plainUi()
         s.showWhatsNew(release)
         assertTrue(s.whatsNewShown())

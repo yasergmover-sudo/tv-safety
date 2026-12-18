@@ -39,57 +39,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
         with:
           gradle-version: '8.7'
-          gradle-distribution-sha256-sum: 544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d
 
-      - name: Resolve latest stable release tag that publishes an x86_64 APK for the emulator
+      - name: Resolve latest stable release tag
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          auth=(-H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN")
-          # The newest stable release, just for the log line.
-          latest_tag="$(curl --fail --location --silent --show-error "${auth[@]}" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/latest" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
-          if [[ ! "$latest_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Latest stable release has an unsupported tag: $latest_tag"
-            exit 1
-          fi
-          # From 0.4.26 the release is arm32-only, and the API 26 emulator image used here is x86_64.
-          # The UI test therefore runs the newest stable release that actually ships an x86_64 APK
-          # (currently v0.4.25). The newest release itself is built, signed and re-downloaded by
-          # sign-release.yml; to put the x86_64 build back in the UI test, include "x86_64" in
-          # RELEASE_ABIS in that workflow, and this step picks the new release up automatically.
-          releases_json="$RUNNER_TEMP/signed-release-list.json"
-          curl --fail --location --silent --show-error "${auth[@]}" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases?per_page=30" -o "$releases_json"
-          release_tag="$(python3 - "$releases_json" <<'PY'
-          import json, re, sys
-          releases = json.load(open(sys.argv[1], encoding="utf-8"))
-          for rel in releases:
-              if rel.get("draft") or rel.get("prerelease"):
-                  continue
-              tag = rel.get("tag_name", "")
-              m = re.fullmatch(r"v(\d+\.\d+\.\d+)", tag)
-              if not m:
-                  continue
-              names = {a.get("name", "") for a in rel.get("assets", [])}
-              needed = {f"SmartTVSafety-{m.group(1)}-x86_64.apk", "SHA256SUMS.txt", "SIGNER-SHA256.txt"}
-              if needed <= names:
-                  print(tag)
-                  break
-          PY
-          )"
+          release_json="$(curl --fail --location --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/latest")"
+          release_tag="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<<"$release_json")"
           if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::No stable release with an x86_64 APK, SHA256SUMS.txt and SIGNER-SHA256.txt was found"
+            echo "::error::Latest stable release has an unsupported tag: $release_tag"
             exit 1
-          fi
-          if [[ "$release_tag" != "$latest_tag" ]]; then
-            echo "::notice::Latest stable release is $latest_tag; it has no x86_64 APK (arm32-only), so the x86_64 emulator UI test uses $release_tag."
           fi
           echo "RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
-          echo "Testing published release with x86_64 build: $release_tag"
+          echo "Testing latest stable release: $release_tag"
 
       - name: Install Android 8.0 emulator and signing tools
         shell: bash

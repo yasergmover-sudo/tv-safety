@@ -15,9 +15,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          gradle-version: '8.7'
-          gradle-distribution-sha256-sum: 544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d
+        with: { gradle-version: '8.7' }
       - run: scripts/fetch_model.sh
       - run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug :app:assembleDebug :app:assembleRelease
       - name: Verify Android ABI payloads

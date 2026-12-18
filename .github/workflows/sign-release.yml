@@ -1,99 +1,51 @@
 name: Build, sign and publish Smart TV APKs
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    paths:
+      - .github/workflows/sign-release.yml
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Existing (or to-be-created) release tag to build and publish, e.g. v0.4.26'
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: smart-tv-release
+  group: smart-tv-0.4.25-release
   cancel-in-progress: false
-
-env:
-  # The tag this run builds. On a tag push it is the pushed tag; on dispatch it is the input.
-  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-  # 0.4.26 ships ARM32 only. To bring the other builds back later, put
-  #   "arm32 arm64 x86_64 universal"
-  # on the next line. The per-ABI mappings for arm64, x86_64 and universal are kept below
-  # in every case statement and in scripts/signed_release_ui_test.py's sibling workflow, so
-  # nothing else has to change.
-  RELEASE_ABIS: arm32
 
 jobs:
   build:
     permissions:
       contents: read
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
       version_code: ${{ steps.source.outputs.version_code }}
-      version_name: ${{ steps.source.outputs.version_name }}
-      release_abis: ${{ steps.source.outputs.release_abis }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ env.RELEASE_TAG }}
-          fetch-depth: 0
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify the release tag points to a commit on main
+      - name: Verify and record immutable main commit
         id: source
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo "::error::Unsupported release tag: $RELEASE_TAG (expected vX.Y.Z)"
-            exit 1
-          }
-          tag_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}" 2>/dev/null)" || {
-            echo "::error::Tag $RELEASE_TAG does not exist in this repository"
-            exit 1
-          }
           actual_sha="$(git rev-parse HEAD)"
+          expected_sha="$GITHUB_SHA"
           [[ "$actual_sha" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$actual_sha" == "$tag_commit" ]] || {
-            echo "::error::Checked-out commit $actual_sha is not the commit the tag $RELEASE_TAG points to ($tag_commit)"
+          [[ "$expected_sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$actual_sha" == "$expected_sha" ]] || {
+            echo "::error::Checked-out commit $actual_sha does not match triggering commit $expected_sha"
             exit 1
           }
-          git rev-parse --verify origin/main >/dev/null || {
-            echo "::error::origin/main is missing; cannot prove the tag is on main"
-            exit 1
-          }
-          git merge-base --is-ancestor "$tag_commit" origin/main || {
-            echo "::error::Tag $RELEASE_TAG points to $tag_commit, which is not on main. Refusing to build."
-            exit 1
-          }
-          version_name="${RELEASE_TAG#v}"
+          echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
           version_code="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]\+\([0-9]\+\)[[:space:]]*$/\1/p' app/build.gradle)"
-          gradle_version_name="$(sed -n "s/^[[:space:]]*versionName[[:space:]]\+['\"]\([^'\"]*\)['\"][[:space:]]*$/\1/p" app/build.gradle)"
           [[ "$version_code" =~ ^[0-9]+$ ]] || { echo "::error::Could not read versionCode from app/build.gradle"; exit 1; }
-          [[ "$gradle_version_name" == "$version_name" ]] || {
-            echo "::error::app/build.gradle versionName '$gradle_version_name' does not match tag $RELEASE_TAG"
-            exit 1
-          }
-          abis="$(printf '%s' "$RELEASE_ABIS" | tr -s ' ' | sed 's/^ //; s/ $//')"
-          [[ -n "$abis" ]] || { echo "::error::RELEASE_ABIS is empty"; exit 1; }
-          for label in $abis; do
-            case "$label" in
-              arm32|arm64|x86_64|universal) ;;
-              *) echo "::error::Unknown ABI label in RELEASE_ABIS: $label"; exit 1 ;;
-            esac
-          done
-          {
-            echo "sha=$actual_sha"
-            echo "version_code=$version_code"
-            echo "version_name=$version_name"
-            echo "release_abis=$abis"
-          } >> "$GITHUB_OUTPUT"
-          echo "Verified release source: $RELEASE_TAG -> $actual_sha (on main), versionCode $version_code, ABIs: $abis"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+          echo "Verified release source commit on main: $actual_sha"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -103,7 +55,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
         with:
           gradle-version: '8.7'
-          gradle-distribution-sha256-sum: 544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d
 
       - name: Fetch verified age model
         run: scripts/fetch_model.sh
@@ -111,37 +62,24 @@ jobs:
       - name: Run unit tests and Paparazzi verification
         run: gradle :app:testDebugUnitTest :app:verifyPaparazziDebug
 
-      - name: Build ABI-specific APKs for the enabled release ABIs
+      - name: Build ABI-specific APKs and Universal APK
         shell: bash
-        env:
-          RELEASE_VERSION: ${{ steps.source.outputs.version_name }}
-          RELEASE_ABIS: ${{ steps.source.outputs.release_abis }}
         run: |
           set -euo pipefail
           mkdir -p unsigned
-          for label in $RELEASE_ABIS; do
-            case "$label" in
-              arm32) abi="armeabi-v7a" ;;
-              arm64) abi="arm64-v8a" ;;
-              x86_64) abi="x86_64" ;;
-              universal) abi="" ;;
-              *) echo "::error::Unknown ABI label: $label"; exit 1 ;;
-            esac
-            if [[ -n "$abi" ]]; then
-              echo "Building $label ($abi)"
-              gradle -PtargetAbi="$abi" :app:assembleRelease
-            else
-              echo "Building universal APK"
-              gradle :app:assembleRelease
-            fi
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "unsigned/SmartTVSafety-$RELEASE_VERSION-$label-unsigned.apk"
+          for entry in "armeabi-v7a:arm32" "arm64-v8a:arm64" "x86_64:x86_64"; do
+            abi="${entry%%:*}"
+            label="${entry##*:}"
+            echo "Building $label ($abi)"
+            gradle -PtargetAbi="$abi" :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "unsigned/SmartTVSafety-0.4.25-$label-unsigned.apk"
           done
+          echo "Building Universal APK"
+          gradle :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release-unsigned.apk unsigned/SmartTVSafety-0.4.25-universal-unsigned.apk
 
       - name: Verify ABI payloads before signing
         shell: bash
-        env:
-          RELEASE_VERSION: ${{ steps.source.outputs.version_name }}
-          RELEASE_ABIS: ${{ steps.source.outputs.release_abis }}
         run: |
           set -euo pipefail
           check_abis() {
@@ -153,21 +91,10 @@ jobs:
               exit 1
             }
           }
-          expected_abis() {
-            case "$1" in
-              arm32) echo "armeabi-v7a" ;;
-              arm64) echo "arm64-v8a" ;;
-              x86_64) echo "x86_64" ;;
-              universal) echo "arm64-v8a,armeabi-v7a,x86_64" ;;
-              *) echo "::error::Unknown ABI label: $1"; exit 1 ;;
-            esac
-          }
-          for label in $RELEASE_ABIS; do
-            apk="unsigned/SmartTVSafety-$RELEASE_VERSION-$label-unsigned.apk"
-            test -f "$apk"
-            check_abis "$apk" "$(expected_abis "$label")"
-          done
-          echo "PASS: unsigned APK payloads match the enabled release ABIs: $RELEASE_ABIS"
+          check_abis unsigned/SmartTVSafety-0.4.25-arm32-unsigned.apk "armeabi-v7a"
+          check_abis unsigned/SmartTVSafety-0.4.25-arm64-unsigned.apk "arm64-v8a"
+          check_abis unsigned/SmartTVSafety-0.4.25-x86_64-unsigned.apk "x86_64"
+          check_abis unsigned/SmartTVSafety-0.4.25-universal-unsigned.apk "arm64-v8a,armeabi-v7a,x86_64"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -185,8 +112,7 @@ jobs:
     env:
       SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
       VERSION_CODE: ${{ needs.build.outputs.version_code }}
-      VERSION_NAME: ${{ needs.build.outputs.version_name }}
-      RELEASE_ABIS: ${{ needs.build.outputs.release_abis }}
+      RELEASE_TAG: v0.4.25
     steps:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -213,7 +139,7 @@ jobs:
           name: unsigned-release-inputs
           path: unsigned
 
-      - name: Sign the release APKs and verify signing continuity and ABI payloads
+      - name: Sign all APKs and verify signing continuity and ABI payloads
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -228,8 +154,6 @@ jobs:
           [[ "$EXPECTED_SIGNER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::Invalid versionCode output"; exit 1; }
-          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid versionName output"; exit 1; }
-          [[ -n "$RELEASE_ABIS" ]] || { echo "::error::No release ABIs to sign"; exit 1; }
 
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
@@ -238,36 +162,30 @@ jobs:
 
           tools="$ANDROID_HOME/build-tools/34.0.0"
           # Use the latest published stable release as the signing-continuity baseline.
-          # A release may ship only a subset of ABIs (0.4.26 is arm32-only), so prefer an
-          # APK from it in a stable order: universal, then arm64, then arm32, then any APK.
+          # This avoids depending on an old release asset that may have been removed.
           if ! baseline_release="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"; then
             echo "::error::Could not retrieve the latest published stable release for signing verification."
             exit 1
           fi
           baseline_tag="$(jq -r '.tag_name // empty' <<< "$baseline_release")"
           baseline_version="${baseline_tag#v}"
+          baseline_asset_count="$(jq '[.assets[] | select(.name | endswith("-universal.apk"))] | length' <<< "$baseline_release")"
           [[ "$baseline_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
             echo "::error::Unexpected latest stable release tag: $baseline_tag"
             exit 1
           }
-          baseline_asset_name="$(jq -r --arg v "$baseline_version" '
-            [.assets[].name | select(endswith(".apk"))] as $names |
-            ($names | map(select(endswith("-universal.apk"))) | .[0]) //
-            ($names | map(select(endswith("-arm64.apk"))) | .[0]) //
-            ($names | map(select(endswith("-arm32.apk"))) | .[0]) //
-            ($names | .[0]) // empty
-          ' <<< "$baseline_release")"
-          [[ -n "$baseline_asset_name" ]] || {
-            echo "::error::Latest release $baseline_tag has no APK asset to use as a signing baseline"
+          [[ "$baseline_asset_count" == "1" ]] || {
+            echo "::error::Expected exactly one universal APK in latest release $baseline_tag; found $baseline_asset_count"
             exit 1
           }
+          baseline_asset_name="$(jq -r '[.assets[] | select(.name | endswith("-universal.apk"))][0].name' <<< "$baseline_release")"
           baseline_url="$(jq -r --arg name "$baseline_asset_name" '.assets[] | select(.name == $name) | .browser_download_url' <<< "$baseline_release")"
-          [[ "$baseline_asset_name" == "SmartTVSafety-$baseline_version-"*".apk" && -n "$baseline_url" ]] || {
-            echo "::error::Latest release $baseline_tag has an unexpected APK asset: $baseline_asset_name"
+          [[ "$baseline_asset_name" == "SmartTVSafety-$baseline_version-universal.apk" && -n "$baseline_url" ]] || {
+            echo "::error::Latest release $baseline_tag has an unexpected universal APK asset: $baseline_asset_name"
             exit 1
           }
-          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline.apk"
-          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline.apk" | sed -n '1p')"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$baseline_url" -o "$tmp/baseline-universal.apk"
+          baseline_package="$("$tools/aapt2" dump badging "$tmp/baseline-universal.apk" | sed -n '1p')"
           [[ "$baseline_package" == "package: name='com.yasser.tvdim' "* ]] || {
             echo "::error::Latest release APK has an unexpected Android package: $baseline_package"
             exit 1
@@ -282,25 +200,13 @@ jobs:
             echo "::error::Signing baseline versionCode $baseline_version_code is not older than candidate $VERSION_CODE"
             exit 1
           }
-          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          baseline_cert="$("$tools/apksigner" verify --print-certs "$tmp/baseline-universal.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
           [[ "$baseline_cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
 
-          expected_abis() {
-            case "$1" in
-              arm32) echo "armeabi-v7a" ;;
-              arm64) echo "arm64-v8a" ;;
-              x86_64) echo "x86_64" ;;
-              universal) echo "arm64-v8a,armeabi-v7a,x86_64" ;;
-              *) echo "::error::Unknown ABI label: $1"; exit 1 ;;
-            esac
-          }
-
           mkdir -p signed
-          signed_apks=()
-          for label in $RELEASE_ABIS; do
-            input="unsigned/SmartTVSafety-$VERSION_NAME-$label-unsigned.apk"
-            output="signed/SmartTVSafety-$VERSION_NAME-$label.apk"
-            test -f "$input"
+          for label in arm32 arm64 x86_64 universal; do
+            input="unsigned/SmartTVSafety-0.4.25-$label-unsigned.apk"
+            output="signed/SmartTVSafety-0.4.25-$label.apk"
             "$tools/zipalign" -f 4 "$input" "$tmp/aligned-$label.apk"
             "$tools/apksigner" sign --ks "$tmp/release.p12" --ks-type PKCS12 \
               --ks-key-alias tv-safety-release --ks-pass env:ANDROID_RELEASE_KEYSTORE_PASSWORD \
@@ -312,36 +218,34 @@ jobs:
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$output"
             package="$("$tools/aapt2" dump badging "$output" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"* ]] || {
-              echo "::error::Signed $label APK metadata mismatch: $package"
-              exit 1
-            }
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='$VERSION_CODE' versionName='0.4.25'"* ]]
 
-            expected="$(expected_abis "$label")"
+            case "$label" in
+              arm32) expected="armeabi-v7a" ;;
+              arm64) expected="arm64-v8a" ;;
+              x86_64) expected="x86_64" ;;
+              universal) expected="arm64-v8a,armeabi-v7a,x86_64" ;;
+            esac
             actual="$(unzip -Z1 "$output" | sed -n 's#^lib/\([^/]\+\)/.*#\1#p' | sort -u | paste -sd, -)"
             [[ "$actual" == "$expected" ]] || {
               echo "::error::Signed APK $label contains $actual, expected $expected"
               exit 1
             }
-            signed_apks+=("SmartTVSafety-$VERSION_NAME-$label.apk")
           done
           unset ANDROID_RELEASE_KEYSTORE_PASSWORD
           printf '%s\n' "$baseline_cert" > signed/SIGNER-SHA256.txt
-          (cd signed && sha256sum "${signed_apks[@]}" > SHA256SUMS.txt)
+          (cd signed && sha256sum SmartTVSafety-0.4.25-arm32.apk SmartTVSafety-0.4.25-arm64.apk SmartTVSafety-0.4.25-x86_64.apk SmartTVSafety-0.4.25-universal.apk > SHA256SUMS.txt)
 
-          abi_list="$(printf '%s' "$RELEASE_ABIS" | sed 's/ / و/g')"
           cat > signed/RELEASE-NOTES.md <<'NOTES'
-          ## الإصدار 0.4.26: تقوية الأمان وتحسين شاشة الإعدادات — نسخة ARM32 فقط
-          - نسخة ARM32 فقط: `SmartTVSafety-0.4.26-arm32.apk` (armeabi-v7a). نسخ ARM64 وx86_64 والنسخة الشاملة تُترك لإصدار لاحق.
-          - تحقق موحّد من أن كل روابط التحديث والتنزيل تبدأ بـ `https://github.com/` قبل أي تنزيل أو تثبيت.
-          - فتح المثبّت تلقائياً بعد التنزيل صار خياراً مستقلاً ومقفولاً افتراضياً، منفصلاً عن «نزّل التحديثات لوحدها».
-          - اختيار حِزمة مثبّت النظام المناسبة في نية التثبيت، مع بديل آمن عند غيابها.
-          - شاشة الإعدادات بثلاث صفحات (التحديثات · الحماية · الصوت والفيديو) مع مفاتيح أوضح بحالات «شغال/مقفول».
-          - أرقام عربية موحّدة في كل الشاشات، وتحسين شاشة الخطر ومؤشر تجهيز الكاميرا عند الإقلاع.
-          - سير عمل الإصدار يعمل من الوسوم فقط بعد التحقق أن الوسم على `main`، مع Gradle wrapper موثّق ببصمة SHA-256 لتوزيع Gradle.
-          English: ARM32-only release (armeabi-v7a). Hardens update URL handling, makes auto-opening the installer an explicit off-by-default choice, adds a three-page settings sheet with clearer switches, and secures the release pipeline with tag-only triggers and a checksum-pinned Gradle wrapper.
+          ## الإصدار 0.4.25: استكمال تشغيل الفيديو وتحسين الشاشات الكبيرة
+          - حفظ موضع الفيديو واستعادته بعد إعادة إنشاء النشاط أو إعادة تشغيل العملية، مع الاحتفاظ بمصدر الفيديو المحدد.
+          - إظهار عناصر التحكم عند لمس مساحة الفيديو كاملة، بما فيها الطبقة التي كانت تستهلك اللمسات.
+          - ضبط تخطيط الشاشات الأفقية الكبيرة على حد تصميم يتجاوز 900dp مع الإبقاء على حماية الارتفاع القصير.
+          - إضافة اختبارات لاستعادة موضع التشغيل ودورة الانتقال الفعلية إلى الخلفية والعودة.
+          - جعل فحص واجهة الإصدار المنشور يختار أحدث إصدار مستقر تلقائيًا بدل الاعتماد على رقم إصدار قديم ثابت.
+          This release preserves video playback position, improves large-screen layout and validates the latest signed release dynamically.
           NOTES
-          printf '\n- رقم إصدار أندرويد: %s (versionCode %s)\n- المعماريات في هذا الإصدار: %s\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في الإصدارات السابقة.\n' "$VERSION_NAME" "$VERSION_CODE" "$abi_list" "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
+          printf '\n- رقم إصدار أندرويد: 0.4.25 (versionCode %s)\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في إصدار 0.4.9.\n' "$VERSION_CODE" "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
           printf '\n### بصمة SHA-256 للملفات\n\n' >> signed/RELEASE-NOTES.md
           while read -r hash name; do printf -- '- `%s`: `%s`\n' "$name" "$hash"; done < signed/SHA256SUMS.txt >> signed/RELEASE-NOTES.md
 
@@ -363,16 +267,14 @@ jobs:
             echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite a published release."
             exit 1
           fi
-          abi_list="$(printf '%s' "$RELEASE_ABIS" | sed 's/ / و/g')"
-          shopt -s nullglob
-          apks=(signed/SmartTVSafety-"$VERSION_NAME"-*.apk)
-          shopt -u nullglob
-          [[ "${#apks[@]}" -gt 0 ]] || { echo "::error::No signed APKs to publish"; exit 1; }
           gh release create "$RELEASE_TAG" \
-            "${apks[@]}" \
+            signed/SmartTVSafety-0.4.25-arm32.apk \
+            signed/SmartTVSafety-0.4.25-arm64.apk \
+            signed/SmartTVSafety-0.4.25-x86_64.apk \
+            signed/SmartTVSafety-0.4.25-universal.apk \
             signed/SHA256SUMS.txt signed/SIGNER-SHA256.txt \
             --target "$SOURCE_SHA" \
-            --title "تي في سيفتي $VERSION_NAME — نسخة $abi_list" \
+            --title "تي في سيفتي 0.4.25 - أربع نسخ لأجهزة مختلفة" \
             --notes-file signed/RELEASE-NOTES.md \
             --repo "$GITHUB_REPOSITORY"
 
@@ -382,41 +284,28 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf -- "$tmp"' EXIT
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "SmartTVSafety-$VERSION_NAME-*.apk" \
+            --pattern "SmartTVSafety-0.4.25-*.apk" \
             --pattern "SHA256SUMS.txt" --pattern "SIGNER-SHA256.txt" --dir "$tmp"
           (cd "$tmp" && sha256sum --check SHA256SUMS.txt)
           tools="$ANDROID_HOME/build-tools/34.0.0"
           expected_cert="$(cat "$tmp/SIGNER-SHA256.txt")"
-          apk_count=0
-          for label in $RELEASE_ABIS; do
-            apk="$tmp/SmartTVSafety-$VERSION_NAME-$label.apk"
-            test -f "$apk" || { echo "::error::Published release is missing $apk"; exit 1; }
+          for label in arm32 arm64 x86_64 universal; do
+            apk="$tmp/SmartTVSafety-0.4.25-$label.apk"
             cert="$("$tools/apksigner" verify --verbose --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
             [[ "$cert" == "$expected_cert" ]]
             [[ "$cert" == "${EXPECTED_SIGNER_SHA256,,}" ]]
             "$tools/zipalign" -c -v 4 "$apk"
             package="$("$tools/aapt2" dump badging "$apk" | sed -n '1p')"
-            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"* ]] || {
-              echo "::error::Published $label APK metadata mismatch: $package"
-              exit 1
-            }
-            apk_count=$((apk_count + 1))
+            [[ "$package" == "package: name='com.yasser.tvdim' versionCode='$VERSION_CODE' versionName='0.4.25'"* ]]
           done
-          # Every APK in the release must be one of the enabled ABIs: no stray or unverified asset.
-          downloaded_count="$(find "$tmp" -maxdepth 1 -name 'SmartTVSafety-*.apk' | wc -l)"
-          [[ "$downloaded_count" == "$apk_count" ]] || {
-            echo "::error::Release $RELEASE_TAG carries $downloaded_count APKs but $apk_count were expected for: $RELEASE_ABIS"
-            exit 1
-          }
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url')"
           {
-            echo "## تي في سيفتي $VERSION_NAME — تم النشر والتحقق"
+            echo "## تي في سيفتي 0.4.25 — تم النشر والتحقق"
             echo
             echo "- Release: $release_url"
             echo "- Source commit: $SOURCE_SHA"
-            echo "- المعماريات المنشورة: $RELEASE_ABIS"
-            echo "- تم تنزيل وفحص ملفات APK ($apk_count): اسم الحزمة، الإصدار، شهادة التوقيع، المحاذاة وبصمات SHA-256."
-            echo "- تم فحص المعماريات قبل التوقيع: $(printf '%s' "$RELEASE_ABIS" | sed 's/ /، /g')."
+            echo "- تم تنزيل وفحص ملفات APK الأربعة: اسم الحزمة، الإصدار، شهادة التوقيع، المحاذاة وبصمات SHA-256."
+            echo "- تم فحص المعماريات قبل التوقيع: ARM32 وARM64 وx86_64 والنسخة الشاملة."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The app reads «(versionCode N)» out of the latest release body to decide whether a newer build

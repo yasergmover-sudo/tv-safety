@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a Android Arabic text-to-speech with recorded fallback, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.24 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.25 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.

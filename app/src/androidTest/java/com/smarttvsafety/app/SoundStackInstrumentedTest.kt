@@ -118,11 +118,19 @@ class SoundStackInstrumentedTest {
             }
 
             // Bring the existing task back from the launcher, preserving the original Activity.
-            ctx.startActivity(
-                Intent(ctx, MainActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            // Called on the activity itself and without NEW_TASK: on API 26 that routes to
+            // setTaskFromSourceRecord, which moves this task to the front, finds the running
+            // MainActivity by component and resumes that same instance (REORDER_TO_FRONT).
+            // The launch intent keeps the same action/category/component shape so ActivityScenario
+            // keeps tracking the original instance and can close it cleanly.
+            scenario.onActivity { activity ->
+                activity.startActivity(
+                    Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClass(activity, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 )
-            )
+            }
             var resumed = false
             val resumeDeadline = System.currentTimeMillis() + 12_000
             while (!resumed && System.currentTimeMillis() < resumeDeadline) {
@@ -132,6 +140,12 @@ class SoundStackInstrumentedTest {
                 if (!resumed) Thread.sleep(100)
             }
             assertTrue("the original activity returns to the foreground", resumed)
+            scenario.onActivity { activity ->
+                val p = field(activity, "player") as WarningPlayer?
+                assertFalse("coming back does not restart the warning", p?.isBusy == true)
+                val s = field(activity, "spokenWarning") as SpokenWarning?
+                assertFalse("coming back does not restart the speech", s?.isSpeaking == true)
+            }
         }
     }
 

@@ -445,12 +445,19 @@ def ensure_panel_open(max_attempts: int = 8) -> ET.Element:
             wait_for_tree(menu_card_open, timeout=4.0)
             continue
         # No panel, no menu card and no header button: controls are hidden. A tap on the video
-        # calls pokeControls() (6 s) and brings the header back; only then tap its menu button.
+        # calls pokeControls() (6 s) and brings the header back; tap its menu button from the
+        # same live dump that proved it is there, so the 6 s window is not spent on another dump.
         cx, cy = CENTER
         dev(f"input tap {cx} {cy}")
         last_action = "tapped the video to wake hidden controls"
         _panel_verified_at = -1.0
-        wait_for_tree(lambda r: menu_button_center(r) is not None, timeout=4.0)
+        root, woke = wait_for_tree(lambda r: menu_button_center(r) is not None, timeout=4.0)
+        if woke:
+            pos = menu_button_center(root)
+            if pos is not None:
+                dev(f"input tap {pos[0]} {pos[1]}")
+                last_action = "woke hidden controls and opened the header menu"
+                wait_for_tree(menu_card_open, timeout=4.0)
     raise TestFailure(f"could not bring settings panel to the foreground after {max_attempts} attempts; "
                       f"last action: {last_action}")
 
@@ -824,17 +831,49 @@ def active_audio_tracks(text: str, pid: str) -> list[str]:
     return hits
 
 
+def emulator_accel_mode() -> str:
+    """Use KVM when the host exposes it, granting the runner user access if needed.
+
+    GitHub-hosted runners ship /dev/kvm but leave the runner user outside the kvm group, so the
+    workflow's own probe falls back to software TCG. Under TCG a single uiautomator dump can take
+    tens of seconds, longer than the app's 6 s wake window and 30 s panel timer. Passwordless sudo
+    is available on those runners, so try a one-off chmod before accepting the TCG fallback.
+    """
+    kvm = pathlib.Path("/dev/kvm")
+    try:
+        if kvm.exists() and not os.access(kvm, os.R_OK | os.W_OK):
+            subprocess.run(["sudo", "-n", "chmod", "0666", str(kvm)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           check=False, timeout=20)
+    except Exception:
+        pass
+    try:
+        probe = subprocess.run([str(EMULATOR), "-accel-check"], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, check=False, timeout=30)
+        if probe.returncode == 0:
+            return "on"
+    except Exception:
+        pass
+    return "off"
+
+
 def launch_emulator(camera: str, *, wipe: bool) -> None:
     global emulator, emulator_log_file
-    args = [str(EMULATOR), "-avd", AVD, "-accel", os.environ.get("EMULATOR_ACCEL", "on"),
-            "-cores", "2", "-no-window", "-no-boot-anim", "-no-snapshot", "-memory", "2048",
-            "-gpu", "swiftshader_indirect", "-no-metrics", "-camera-front", camera, "-camera-back", "none"]
+    accel = emulator_accel_mode()
+    print(f"Emulator acceleration: {accel}", flush=True)
+    args = [str(EMULATOR), "-avd", AVD, "-accel", accel,
+            "-cores", "4" if accel == "on" else "2", "-no-window", "-no-boot-anim", "-no-snapshot",
+            "-memory", "2048", "-gpu", "swiftshader_indirect", "-no-metrics",
+            "-camera-front", camera, "-camera-back", "none"]
     if wipe:
         args.append("-wipe-data")
     emulator_log_file = (ARTIFACT_DIR / ("emulator-danger.log" if "imagefile:" in camera else "emulator-ui.log")).open("wb")
+    env = os.environ.copy()
+    if accel == "on":
+        env.pop("ANDROID_I_WANT_MY_TCG", None)
     emulator = subprocess.Popen(args, stdout=emulator_log_file, stderr=subprocess.STDOUT,
-                                env=os.environ.copy())
-    wait_timeout = 900 if os.environ.get("EMULATOR_ACCEL", "on") == "off" else 420
+                                env=env)
+    wait_timeout = 900 if accel == "off" else 420
     adb("wait-for-device", timeout=wait_timeout)
     deadline = time.time() + 1200
     while time.time() < deadline:

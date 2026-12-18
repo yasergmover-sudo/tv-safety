@@ -1,14 +1,18 @@
 package com.smarttvsafety.app
 
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,25 +86,136 @@ class SoundStackInstrumentedTest {
     @Test fun theAppGoesToTheBackgroundAndComesBackWithNothingStillTalking() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.RESUMED)
+            var original: MainActivity? = null
             scenario.onActivity { activity ->
+                original = activity
                 val p = field(activity, "player") as WarningPlayer?
-                assertNotEquals("the player is wired to the running activity", null, p)
-                p?.play(VoiceWarnings.Clip.PRAISE, 0)
+                assertNotNull("the player is wired to the running activity", p)
+                val player = p!!
+                assertTrue("the praise clip is accepted by the real SoundPool",
+                    player.play(VoiceWarnings.Clip.PRAISE, 0))
+                assertTrue("the clip is actually playing before HOME", player.isBusy)
+                assertFalse("a praise clip is not the proximity alert", player.isProximityPlaying)
             }
-            // Backgrounded: the fix under test is that nothing keeps speaking past this point.
-            scenario.moveToState(Lifecycle.State.CREATED)
+            // Exercise the actual Android HOME/background path instead of synthesizing lifecycle
+            // states with ActivityScenario.moveToState(CREATED), which leaves API 26 activities
+            // stopped and does not model a user returning from the launcher.
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            assertTrue(
+                "the launcher accepts HOME",
+                instrumentation.uiAutomation.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                ),
+            )
+            var stopped = false
+            val stopDeadline = System.currentTimeMillis() + 12_000
+            while (!stopped && System.currentTimeMillis() < stopDeadline) {
+                scenario.onActivity { activity ->
+                    stopped = !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                }
+                if (!stopped) Thread.sleep(100)
+            }
+            assertTrue("the activity really entered the background", stopped)
+            // onPause has run once the lifecycle is below STARTED, so the app has had its chance
+            // to stop playback and speech before these assertions sample the real players.
             scenario.onActivity { activity ->
                 val p = field(activity, "player") as WarningPlayer?
-                assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
+                assertNotNull("the player is still wired after the app leaves the screen", p)
+                val player = p!!
+                assertFalse("nothing keeps playing after the app leaves the screen", player.isBusy)
+                assertFalse("no proximity alert keeps ringing after the app leaves the screen",
+                    player.isProximityPlaying)
                 val s = field(activity, "spokenWarning") as SpokenWarning?
-                assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
+                assertNotNull("the speech wrapper is still wired after the app leaves the screen", s)
+                assertFalse("nothing keeps speaking after the app leaves the screen", s!!.isSpeaking)
             }
-            // ActivityScenario transitions through STARTED before RESUMED on API 26.
-            scenario.moveToState(Lifecycle.State.STARTED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
+
+            // Bring the existing task back from the launcher, preserving the original Activity.
+            // Called on the activity itself and without NEW_TASK: on API 26 that routes to
+            // setTaskFromSourceRecord, which moves this task to the front, finds the running
+            // MainActivity by component and resumes that same instance (REORDER_TO_FRONT).
+            // The launch intent keeps the same action/category/component shape so ActivityScenario
+            // keeps tracking the original instance and can close it cleanly.
             scenario.onActivity { activity ->
-                assertTrue("the activity returns to the foreground", activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                activity.startActivity(
+                    Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClass(activity, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                )
             }
+            var resumed = false
+            val resumeDeadline = System.currentTimeMillis() + 12_000
+            while (!resumed && System.currentTimeMillis() < resumeDeadline) {
+                scenario.onActivity { activity ->
+                    resumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                }
+                if (!resumed) Thread.sleep(100)
+            }
+            assertTrue("the original activity returns to the foreground", resumed)
+            scenario.onActivity { activity ->
+                assertNotNull("the original activity was captured before HOME", original)
+                assertSame("the same activity instance returns, not a recreated one", original, activity)
+                val p = field(activity, "player") as WarningPlayer?
+                assertNotNull("the player is still wired after returning to the foreground", p)
+                val player = p!!
+                assertFalse("coming back does not restart the warning", player.isBusy)
+                assertFalse("coming back does not restart the proximity alert", player.isProximityPlaying)
+                val s = field(activity, "spokenWarning") as SpokenWarning?
+                assertNotNull("the speech wrapper is still wired after returning to the foreground", s)
+                assertFalse("coming back does not restart the speech", s!!.isSpeaking)
+            }
+        }
+    }
+
+    @Test fun videoPlaybackPositionSurvivesActivityRecreation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            var duration = 0
+            val prepareDeadline = System.currentTimeMillis() + 12_000
+            while (duration <= 1_000 && System.currentTimeMillis() < prepareDeadline) {
+                scenario.onActivity { activity ->
+                    duration = (field(activity, "video") as android.widget.VideoView).duration
+                }
+                if (duration <= 1_000) Thread.sleep(100)
+            }
+            assertTrue("the bundled demo video is prepared", duration > 1_000)
+
+            val targetPosition = minOf(5_000, duration / 2)
+            scenario.onActivity { activity ->
+                (field(activity, "video") as android.widget.VideoView).seekTo(targetPosition)
+            }
+
+            var seekReached = false
+            val seekDeadline = System.currentTimeMillis() + 8_000
+            while (!seekReached && System.currentTimeMillis() < seekDeadline) {
+                scenario.onActivity { activity ->
+                    val video = field(activity, "video") as android.widget.VideoView
+                    seekReached = video.currentPosition >= targetPosition - 300
+                }
+                if (!seekReached) Thread.sleep(100)
+            }
+            assertTrue("the player reaches the requested position before recreation", seekReached)
+
+            scenario.recreate()
+            var restoredPosition = 0
+            var resumed = false
+            val restoreDeadline = System.currentTimeMillis() + 15_000
+            while ((!resumed || restoredPosition < targetPosition - 500) &&
+                System.currentTimeMillis() < restoreDeadline
+            ) {
+                scenario.onActivity { activity ->
+                    val video = field(activity, "video") as android.widget.VideoView
+                    restoredPosition = video.currentPosition
+                    resumed = video.isPlaying
+                }
+                if (!resumed || restoredPosition < targetPosition - 500) Thread.sleep(150)
+            }
+            assertTrue("video playback resumes after Activity recreation", resumed)
+            assertTrue(
+                "the restored playback position is retained (target=$targetPosition, actual=$restoredPosition)",
+                restoredPosition >= targetPosition - 500,
+            )
         }
     }
 

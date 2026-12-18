@@ -106,6 +106,9 @@ class MainActivity : AppCompatActivity() {
     private var videoPlayer: android.media.MediaPlayer? = null
     private var currentVideoUri: Uri? = null
     private var currentVideoIsDemo = false
+    /** Position retained across Activity recreation and process death until the new player is prepared. */
+    private var pendingVideoPositionMs = 0
+    private var videoPrepared = false
     private var artwork: StartupArtwork? = null
     @Volatile private var launchSafetyPending = false
     private var proximityNoticePending = false
@@ -172,6 +175,9 @@ class MainActivity : AppCompatActivity() {
 
         video = VideoView(this)
         ui = ScreenUi(this, video)
+        // VideoView is the full-screen child and may consume taps before they reach the root.
+        // Make a tap on the picture explicitly reveal the playback controls.
+        video.setOnClickListener { pokeControls() }
         ui.setMode(mode)
         ui.setProximityAlertSettings(proximityAlertSettings)
         ui.setAppSoundSettings(appSoundSettings)
@@ -278,7 +284,7 @@ class MainActivity : AppCompatActivity() {
         ui.onWarningTextTry { text ->
             // A test line never talks over a real alert: it waits its turn, and says so plainly.
             val line = WarningText.sanitize(text)
-            val played = say(LineKind.COURTESY, line) { warningPlayer.playProximityAlert() == true }
+            val played = say(LineKind.COURTESY, line) { warningPlayer.playProximityAlert(preview = true) == true }
             updateStatusNotice(when {
                 !played -> "استنى التحذير يخلص وجرّب تاني"
                 speech.voice != SpeechVoice.ARABIC -> "مفيش صوت عربي على الجهاز، فالتطبيق قال التحذير المسجّل"
@@ -342,7 +348,7 @@ class MainActivity : AppCompatActivity() {
         }
         // The same line the alert itself says, so the test is the sound he will actually hear.
         ui.onProximityAlertTest {
-            if (!say(LineKind.COURTESY, warningText) { warningPlayer.playProximityAlert() == true })
+            if (!say(LineKind.COURTESY, warningText) { warningPlayer.playProximityAlert(preview = true) == true })
                 updateStatusNotice("استنى الإنذار يخلص وجرب تاني")
             pokeControls(30000)
         }
@@ -400,7 +406,12 @@ class MainActivity : AppCompatActivity() {
 
         video.setOnPreparedListener {
             // VideoView hands us its own MediaPlayer here; that is what the warning ducking turns down.
+            videoPrepared = true
             videoPlayer = it
+            if (pendingVideoPositionMs > 0) {
+                it.seekTo(pendingVideoPositionMs)
+                pendingVideoPositionMs = 0
+            }
             it.isLooping = true
             // The bundled demo has an embedded soundtrack; keep it silent. User-selected videos
             // retain their original audio, which is lowered only while an alert is speaking.
@@ -420,8 +431,10 @@ class MainActivity : AppCompatActivity() {
             }
             true
         }
-        val saved = prefs.getString("uri", null)
-        playUri(if (saved != null) Uri.parse(saved) else demoUri())
+        val saved = savedInstanceState?.getString(VIDEO_URI_STATE_KEY) ?: prefs.getString("uri", null)
+        pendingVideoPositionMs = (savedInstanceState?.getInt(VIDEO_POSITION_STATE_KEY)
+            ?: prefs.getInt(VIDEO_POSITION_KEY, 0)).coerceAtLeast(0)
+        playUri(if (saved != null) Uri.parse(saved) else demoUri(), pendingVideoPositionMs)
 
         val cameraGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         launchSafetyPending = StartupSafetyGate.shouldEnable(
@@ -820,10 +833,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun demoUri() = Uri.parse("android.resource://$packageName/${R.raw.demo}")
 
-    private fun playUri(u: Uri) {
+    private fun playUri(u: Uri, startPositionMs: Int = 0) {
         currentVideoUri = u
         currentVideoIsDemo = u == demoUri()
-        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit().putString("uri", u.toString()).apply()
+        pendingVideoPositionMs = startPositionMs.coerceAtLeast(0)
+        videoPrepared = false
+        videoPlayer = null
+        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit()
+            .putString("uri", u.toString())
+            .putInt(VIDEO_POSITION_KEY, pendingVideoPositionMs)
+            .apply()
         try {
             video.setVideoURI(u)
             if (!lastOff) video.start()
@@ -1137,6 +1156,9 @@ class MainActivity : AppCompatActivity() {
         internal const val LOW_LIGHT_KEY = "low_light_warning"
         /** The update check and download that run on their own. */
         internal const val AUTO_UPDATE_KEY = "auto_update_enabled"
+        private const val VIDEO_POSITION_KEY = "video_position_ms"
+        private const val VIDEO_URI_STATE_KEY = "video_uri_state"
+        private const val VIDEO_POSITION_STATE_KEY = "video_position_state"
         private const val PROXIMITY_NOTICE_DURATION_MS = 5_000L
         internal const val UPDATE_POLL_INTERVAL_MS = 10 * 60_000L
     }
@@ -1179,8 +1201,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        val prefs = getSharedPreferences("tvdim", Context.MODE_PRIVATE)
+        val position = if (videoPrepared && ::video.isInitialized) video.currentPosition else pendingVideoPositionMs
+        val uri = currentVideoUri?.toString() ?: prefs.getString("uri", null)
+        if (uri != null) outState.putString(VIDEO_URI_STATE_KEY, uri)
+        outState.putInt(VIDEO_POSITION_STATE_KEY, position.coerceAtLeast(0))
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onPause() {
         foreground = false
+        // Persist the last rendered frame before the Activity or process can be recreated.
+        val position = if (videoPrepared && ::video.isInitialized) video.currentPosition else pendingVideoPositionMs
+        getSharedPreferences("tvdim", Context.MODE_PRIVATE).edit()
+            .putInt(VIDEO_POSITION_KEY, position.coerceAtLeast(0))
+            .apply()
         // Nothing keeps talking once the app is not in front of the child.
         player?.stop()
         spokenWarning?.stop()

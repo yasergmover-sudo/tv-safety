@@ -96,7 +96,7 @@ class SoundStackInstrumentedTest {
             assertTrue(
                 "the launcher accepts HOME",
                 instrumentation.uiAutomation.performGlobalAction(
-                    android.app.UiAutomation.GLOBAL_ACTION_HOME
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
                 ),
             )
             var stopped = false

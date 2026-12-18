@@ -156,14 +156,18 @@ def find_node(label: str, *, allow_scroll: bool = False, toward_bottom: bool = T
     raise TestFailure(f"uiautomator did not expose visible control {label!r}")
 
 
-def tap_text(label: str, *, allow_scroll: bool = False, toward_bottom: bool = True) -> None:
-    node, _ = find_node(label, allow_scroll=allow_scroll, toward_bottom=toward_bottom)
+def _tap_node(label: str, node: ET.Element) -> None:
     b = bounds(node)
     if b is None:
         raise TestFailure(f"control {label!r} has no tap bounds")
     x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
     adb("shell", "input", "tap", str(x), str(y))
     time.sleep(0.35)
+
+
+def tap_text(label: str, *, allow_scroll: bool = False, toward_bottom: bool = True) -> None:
+    node, _ = find_node(label, allow_scroll=allow_scroll, toward_bottom=toward_bottom)
+    _tap_node(label, node)
 
 
 def switch_for_label(label: str, *, toward_bottom: bool = True) -> tuple[ET.Element, tuple[int, int, int, int]]:
@@ -242,36 +246,82 @@ def wait_for_text(label: str, timeout: float = 30.0) -> ET.Element:
     raise TestFailure(f"timed out waiting for UI text {label!r}: {last_error}")
 
 
-def ensure_controls_visible() -> None:
-    try:
-        find_node("الإعدادات والوضع")
-        return
-    except TestFailure:
-        pass
-
-    # The app initially shows its chrome briefly, then hides it after inactivity. On a
-    # software-accelerated emulator, a single uiautomator dump can take longer than that
-    # timeout. Keep sending a background tap while the accessibility tree is queried so
-    # the normal background-tap handler can reveal and retain the chrome for this test.
+def _start_reveal_taps() -> subprocess.Popen[bytes]:
     width, height = screen_size()
     x, y = width // 2, height // 2
     # Keep the controls awake through one persistent adb shell instead of
     # spawning a new adb client every two seconds. Concurrent adb clients were
     # saturating the unaccelerated TCG emulator and occasionally timing out.
-    tap_process = subprocess.Popen(
+    return subprocess.Popen(
         [str(ADB), "shell", f"while true; do input tap {x} {y}; sleep 2; done"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
+
+
+def _stop_reveal_taps(tap_process: subprocess.Popen[bytes]) -> None:
+    tap_process.terminate()
+    try:
+        tap_process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        tap_process.kill()
+        tap_process.wait(timeout=5)
+
+
+def tap_control_when_visible(label: str, *, timeout: float = 90.0) -> None:
+    """Tap a control that may auto-hide while uiautomator is dumping.
+
+    The app hides its playback chrome six seconds after the last interaction. On the
+    software-accelerated emulator a single uiautomator dump can take longer than that, so the
+    background reveal taps stay alive until the control has been found and tapped. Stopping the
+    taps before the fresh lookup caused the 0.4.25 PR UI run to lose the controls mid-dump.
+    """
+    try:
+        node, _ = find_node(label)
+    except TestFailure:
+        node = None
+    if node is not None:
+        _tap_node(label, node)
+        return
+    tap_process = _start_reveal_taps()
     try:
         time.sleep(0.5)
-        wait_for_text("الإعدادات والوضع", timeout=90)
+        node = wait_for_text(label, timeout=timeout)
+        _tap_node(label, node)
     finally:
-        tap_process.terminate()
+        _stop_reveal_taps(tap_process)
+
+
+SETTINGS_MARKERS = {
+    "إنذار القرب", "تشغيل إنذار القرب", "أصوات التنبيهات", "الحساسية",
+    "اختبار صوت الإنذار", "افحص التحديثات دلوقتي",
+    "شاشة بس", "صوت بس", "الاتنين",
+} | {label for _, _, label in GROUPS}
+
+
+def settings_panel_shown(root: ET.Element) -> bool:
+    return any(
+        n.get("text", "") in SETTINGS_MARKERS or n.get("class") == "android.widget.Switch"
+        for n in root.iter("node")
+    )
+
+
+def open_settings_panel() -> None:
+    """Open the header menu and enter settings, retrying if auto-hide closes them in transit."""
+    last_error: str = "not attempted"
+    for attempt in range(3):
         try:
-            tap_process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            tap_process.kill()
-            tap_process.wait(timeout=5)
+            try:
+                settings_entry, _ = find_node("إعدادات")
+            except TestFailure:
+                tap_control_when_visible("الإعدادات والوضع")
+                # Opening the header menu extends the chrome timeout to 30 seconds.
+                settings_entry = wait_for_text("إعدادات", timeout=30)
+            _tap_node("إعدادات", settings_entry)
+            return
+        except TestFailure as exc:
+            last_error = str(exc)
+            time.sleep(0.5)
+    raise TestFailure(f"could not open settings after 3 attempts: {last_error}")
 
 
 def click_switch(label: str, expected: bool, *, toward_bottom: bool = True) -> None:
@@ -523,13 +573,11 @@ def run_ui_phase() -> None:
     if not app_pid():
         raise TestFailure("PR candidate app process did not start after launch")
     time.sleep(2)
-    ensure_controls_visible()
     uid = app_uid()
     note("PR candidate install and launch", True,
          f"candidate version {CANDIDATE_VERSION} installed and process is running (uid={uid})")
 
-    tap_text("الإعدادات والوضع")
-    tap_text("إعدادات")
+    open_settings_panel()
     for required in ("إنذار القرب", "تشغيل إنذار القرب", "أصوات التنبيهات", "الحساسية"):
         wait_for_text(required, 20)
     settings_path = screenshot(f"settings-candidate-{CANDIDATE_VERSION}.png")
@@ -635,7 +683,6 @@ def run_ui_phase() -> None:
     if not app_pid():
         raise TestFailure("app process died when sent to the background")
     adb("shell", "am", "start", "-n", ACTIVITY, timeout=30)
-    ensure_controls_visible()
     after_lifecycle = read_preferences()
     for _, key_suffix, _ in GROUPS:
         pref = f"sound_group_{key_suffix}"
@@ -644,9 +691,8 @@ def run_ui_phase() -> None:
     if after_lifecycle.get("proximity_alert_enabled") != "true" or after_lifecycle.get("proximity_alert_mode") != "both":
         raise TestFailure("proximity master/mode did not survive background/foreground")
     tree_after_resume = ui_tree()
-    if not any(n.get("text", "") == master_label for n in tree_after_resume.iter("node")):
-        tap_text("الإعدادات والوضع")
-        tap_text("إعدادات")
+    if not settings_panel_shown(tree_after_resume):
+        open_settings_panel()
     for _, _, label in GROUPS:
         switch, _ = switch_for_label(label)
         if switch.get("checked", "false").lower() != "true":

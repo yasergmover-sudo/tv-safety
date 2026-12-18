@@ -100,18 +100,22 @@ class SoundStackInstrumentedTest {
                 ),
             )
             var stopped = false
-            val stopDeadline = System.currentTimeMillis() + 8_000
+            val stopDeadline = System.currentTimeMillis() + 12_000
             while (!stopped && System.currentTimeMillis() < stopDeadline) {
                 scenario.onActivity { activity ->
-                    val p = field(activity, "player") as WarningPlayer?
-                    assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
-                    val s = field(activity, "spokenWarning") as SpokenWarning?
-                    assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
                     stopped = !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 }
                 if (!stopped) Thread.sleep(100)
             }
             assertTrue("the activity really entered the background", stopped)
+            // onPause has run once the lifecycle is below STARTED, so the app has had its chance
+            // to stop playback and speech before these assertions sample the real players.
+            scenario.onActivity { activity ->
+                val p = field(activity, "player") as WarningPlayer?
+                assertFalse("nothing keeps playing after the app leaves the screen", p?.isBusy == true)
+                val s = field(activity, "spokenWarning") as SpokenWarning?
+                assertFalse("nothing keeps speaking after the app leaves the screen", s?.isSpeaking == true)
+            }
 
             // Bring the existing task back from the launcher, preserving the original Activity.
             ctx.startActivity(

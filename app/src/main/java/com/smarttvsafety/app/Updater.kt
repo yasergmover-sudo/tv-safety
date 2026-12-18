@@ -46,6 +46,9 @@ object UpdateLogic {
         }
         return false
     }
+    /** Every URL that leads to a download or a signer asset must point at this repository's GitHub host. */
+    fun isAllowedReleaseUrl(url: String?): Boolean = url != null && url.startsWith("https://github.com/")
+
     /** Compare by versionCode, which is what Android actually uses to decide an update is newer. */
     fun newerCode(remote: Int?, localCode: Long): Boolean = remote != null && remote.toLong() > localCode
 
@@ -100,7 +103,7 @@ object UpdateLogic {
             ?: return null
 
         val url = selected.optString("browser_download_url", "")
-        if (!url.startsWith("https://github.com/")) return null
+        if (!isAllowedReleaseUrl(url)) return null
         val size = selected.optLong("size", -1)
         if (size <= 0L) return null
         val digest = selected.optString("digest", "")
@@ -111,7 +114,7 @@ object UpdateLogic {
         val body = o.optString("body")
         val code = Regex("""\(versionCode (\d+)\)""").find(body)?.groupValues?.get(1)?.toIntOrNull()
         val signerUrl = byName["SIGNER-SHA256.txt"]?.optString("browser_download_url", "")
-            ?.takeIf { it.startsWith("https://github.com/") }
+            ?.takeIf(UpdateLogic::isAllowedReleaseUrl)
         return UpdateInfo(
             tag.removePrefix("v").removePrefix("V"),
             oneLine(body),
@@ -185,6 +188,7 @@ object Updater {
     fun fetchSignerSha256(info: UpdateInfo): String? {
         return try {
         val u = info.signerUrl ?: return null
+        if (!UpdateLogic.isAllowedReleaseUrl(u)) return null
         val c = URL(u).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
         try {
@@ -243,6 +247,7 @@ object Updater {
     @Synchronized
     fun downloadWithReason(ctx: Context, info: UpdateInfo, onProgress: (Long, Long) -> Unit): DownloadResult {
         return try {
+            if (!UpdateLogic.isAllowedReleaseUrl(info.apkUrl)) return DownloadResult.Failed(DownloadFailure.SERVER)
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
             val part = File(dir, "${info.sha256}.apk.part")
             val out = File(dir, "${info.sha256}.apk")
@@ -288,6 +293,7 @@ object Updater {
 
     /** The verified file already on disk for this release, if an earlier transfer finished. */
     fun existingFile(ctx: Context, info: UpdateInfo): File? {
+        if (!UpdateLogic.isAllowedReleaseUrl(info.apkUrl)) return null
         val out = File(File(ctx.cacheDir, "updates"), "${info.sha256}.apk")
         return if (out.isFile && out.length() == info.size && sha256(out) == info.sha256 && isValidUpgrade(ctx, out)) out else null
     }
@@ -323,9 +329,23 @@ object Updater {
     /** Opens Android's own installer. The user still has to tap Install there. */
     fun installIntent(ctx: Context, apk: File): Intent {
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", apk)
-        return Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+        val base = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val installer = installerPackageFor(ctx.packageManager, base)
+        return if (installer != null) base.setPackage(installer)
+        else Intent.createChooser(base, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+
+    /** The system installer package if it is present, else null so the chooser can ask. */
+    internal fun installerPackageFor(pm: PackageManager, intent: Intent): String? {
+        for (pkg in INSTALLER_PACKAGES) {
+            val probe = Intent(intent).setPackage(pkg)
+            if (pm.resolveActivity(probe, 0) != null) return pkg
+        }
+        return null
+    }
+
+    internal val INSTALLER_PACKAGES = listOf("com.android.packageinstaller", "com.google.android.packageinstaller")
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
 }
 

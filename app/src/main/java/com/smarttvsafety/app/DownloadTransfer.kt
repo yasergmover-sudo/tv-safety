@@ -24,25 +24,20 @@ sealed interface DownloadUiState {
 
 /** Transfer figures, written so he can watch them move. */
 object TransferFormat {
-    /** 12.4 ميجا · من 57.3 ميجا */
-    fun megabytes(bytes: Long): String = "${oneDecimal(bytes.toDouble() / (1024.0 * 1024.0))} ميجا"
+    /** ١٢٫٤ ميجا */
+    fun megabytes(bytes: Long): String = "${fmtOneDecimal(bytes.toDouble() / (1024.0 * 1024.0))} ميجا"
 
     fun downloadedOfTotal(bytes: Long, total: Long): String = "${megabytes(bytes)} من ${megabytes(total)}"
 
     /** Below a megabyte per second the speed reads in kilobytes, which is what he will see on a weak line. */
     fun speed(bytesPerSecond: Long): String = when {
         bytesPerSecond <= 0L -> "—"
-        bytesPerSecond < 1024L * 1024L -> "${bytesPerSecond / 1024} كيلو/ث"
-        else -> "${oneDecimal(bytesPerSecond.toDouble() / (1024.0 * 1024.0))} ميجا/ث"
+        bytesPerSecond < 1024L * 1024L -> "${fmt(Math.round(bytesPerSecond / 1024.0).toInt())} كيلو/ث"
+        else -> "${fmtOneDecimal(bytesPerSecond.toDouble() / (1024.0 * 1024.0))} ميجا/ث"
     }
 
     fun percent(bytes: Long, total: Long): Int =
         if (total <= 0L) 0 else ((bytes * 100L) / total).coerceIn(0L, 100L).toInt()
-
-    private fun oneDecimal(v: Double): String {
-        val tenths = Math.round(v * 10.0)
-        return "${tenths / 10}.${Math.abs(tenths % 10)}"
-    }
 }
 
 /**
@@ -133,14 +128,14 @@ data class DownloadRecord(
                 val url = o.optString("apkUrl")
                 val sha = o.optString("sha256")
                 val size = o.optLong("size", 0L)
-                if (name.isEmpty() || !url.startsWith("https://") || size <= 0L) return null
+                if (name.isEmpty() || !UpdateLogic.isAllowedReleaseUrl(url) || size <= 0L) return null
                 DownloadRecord(
                     versionName = name,
                     versionCode = o.optInt("versionCode", 0),
                     apkUrl = url,
                     size = size,
                     sha256 = sha,
-                    signerUrl = o.optString("signerUrl").takeIf { it.startsWith("https://") },
+                    signerUrl = o.optString("signerUrl").takeIf(UpdateLogic::isAllowedReleaseUrl),
                     state = o.optString("state", FAILED),
                     failure = o.optString("failure").takeIf { it.isNotEmpty() && it != "null" },
                 )

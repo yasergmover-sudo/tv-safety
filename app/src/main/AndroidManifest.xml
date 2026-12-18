@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
-    <application android:label="Smart TV" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@style/Theme.TvSafety.Splash" android:allowBackup="false">
+    <application android:label="Smart TV" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@style/Theme.TvSafety.Splash" android:allowBackup="false" android:supportsRtl="true">
         <service
             android:name=".UpdateDownloadService"
             android:exported="false"

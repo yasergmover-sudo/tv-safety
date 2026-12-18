@@ -1,0 +1,3 @@
+# Release automation changes need the repository owner's review before they can merge.
+/.github/workflows/ @yasergmover-sudo
+/.github/CODEOWNERS @yasergmover-sudo

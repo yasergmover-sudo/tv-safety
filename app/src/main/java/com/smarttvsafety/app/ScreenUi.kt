@@ -471,14 +471,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     /** The distance alert's own switch, independent of the danger screen and of the alert's master switch. */
-    private val distanceSwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        tag = "distance-alert-switch"
-        isHapticFeedbackEnabled = false
-        contentDescription = "تحذير القرب بالكلام"
-    }
+    private val distanceSwitch = switchFor("distance-alert-switch", "تحذير القرب بالكلام")
     private val distanceSwitchRow = switchRow("تحذير القرب بالكلام", distanceSwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
         tag = "distance-alert-row"
@@ -498,14 +491,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val btnAlertTest = pill("اختبار صوت الإنذار")
 
     /** The black danger screen: its own switch, so the voice can stay on while the screen is off. */
-    private val dangerSwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        tag = "danger-screen-switch"
-        isHapticFeedbackEnabled = false
-        contentDescription = "شاشة الخطر"
-    }
+    private val dangerSwitch = switchFor("danger-screen-switch", "شاشة الخطر")
     private val dangerRow = switchRow("شاشة الخطر (مثلث أحمر كبير)", dangerSwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
         tag = "danger-screen-row"
@@ -552,12 +538,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
     private var alertOn = false
     private var alertMode = ProximityAlertMode.BOTH
-    private val proximitySwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        contentDescription = "إنذار القرب"
-    }
+    private val proximitySwitch = switchFor("proximity-alert-switch", "إنذار القرب")
     private val proximitySwitchRow = switchRow("تشغيل إنذار القرب", proximitySwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
     }
@@ -577,14 +558,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
      * Every alert line has its own switch, and every one of them is spoken in the same calm voice:
      * there is no harsh voice to choose any more, so there is no voice to pick between either.
      */
-    private val soundSwitches = AppAlertSound.ALL.associateWith { sound -> Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        isHapticFeedbackEnabled = false
-        tag = "sound-switch-${sound.preferenceKey}"
-        contentDescription = sound.label
-    } }
+    private val soundSwitches = AppAlertSound.ALL.associateWith { sound ->
+        switchFor("sound-switch-${sound.preferenceKey}", sound.label)
+    }
     private val soundRows = AppAlertSound.ALL.associateWith { sound -> LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
         tag = "sound-row-${sound.preferenceKey}"
@@ -632,9 +608,11 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private fun switchRow(title: String, toggle: Switch) = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
         gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
         setPadding(dp(8), 0, dp(8), 0)
-        addView(toggle, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_VERTICAL })
+        addView(toggle, LinearLayout.LayoutParams(dp(64), dp(48)).apply { gravity = Gravity.CENTER_VERTICAL })
         addView(tv(title, 18f, TEXT), LinearLayout.LayoutParams(0, -1, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+        addView(switchStateWord(true), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8); gravity = Gravity.CENTER_VERTICAL })
     }
     private val checkStatus = tv("", 16f, MUTED).apply {
         tag = "update-check-status"
@@ -717,14 +695,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     /** Dimming is its own behaviour: its own switch, independent of the black screen. */
-    private val dimmingSwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        tag = "dimming-switch"
-        isHapticFeedbackEnabled = false
-        contentDescription = "تعتيم الصورة"
-    }
+    private val dimmingSwitch = switchFor("dimming-switch", "تعتيم الصورة")
     private val dimmingRow = switchRow("تعتيم الصورة لما حد يقرب", dimmingSwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
         tag = "dimming-row"
@@ -733,14 +704,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private var dimmingOn = true
 
     /** The way out of the danger screen, as a normal feature he can turn off from here. */
-    private val escapeSwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        tag = "danger-escape-switch"
-        isHapticFeedbackEnabled = false
-        contentDescription = "تعديل الإعدادات من شاشة الخطر"
-    }
+    private val escapeSwitch = switchFor("danger-escape-switch", "تعديل الإعدادات من شاشة الخطر")
     private val escapeRow = switchRow("تعديل الإعدادات من شاشة الخطر", escapeSwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
         tag = "danger-escape-row"
@@ -749,14 +713,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private var escapeOn = true
 
     /** The amber chip that says the room is too dark to trust. */
-    private val lowLightSwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        tag = "low-light-switch"
-        isHapticFeedbackEnabled = false
-        contentDescription = "تنبيه الإضاءة الضعيفة"
-    }
+    private val lowLightSwitch = switchFor("low-light-switch", "تنبيه الإضاءة الضعيفة")
     private val lowLightRow = switchRow("تنبيه الإضاءة الضعيفة", lowLightSwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
         tag = "low-light-row"
@@ -765,23 +722,52 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private var lowLightOn = true
 
     /** Automatic update check and download: off means only a check he asks for. */
-    private val autoUpdateSwitch = Switch(ctx).apply {
-        showText = false
-        thumbTintList = android.content.res.ColorStateList.valueOf(TEAL)
-        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
-        tag = "auto-update-switch"
-        isHapticFeedbackEnabled = false
-        contentDescription = "نزّل التحديثات لوحدها"
-    }
+    private val autoUpdateSwitch = switchFor("auto-update-switch", "نزّل التحديثات لوحدها")
     private val autoUpdateRow = switchRow("نزّل التحديثات لوحدها", autoUpdateSwitch).apply {
         background = round(0x1AFFFFFF, 16, STROKE)
         tag = "auto-update-row"
         isHapticFeedbackEnabled = false
     }
     private var autoUpdateOn = true
+    private var autoInstallOn = false
 
-    /** The screen writes its numbers in Arabic-Indic digits, like the rest of the interface. */
-    private fun arabicDigits(v: Int): String = v.toString().map { if (it in '0'..'9') '\u0660' + (it - '0') else it }.joinToString("")
+    private val autoInstallSwitch = switchFor("auto-install-switch", "افتح المثبّت تلقائياً")
+    private val autoInstallRow = switchRow("افتح المثبّت تلقائياً", autoInstallSwitch).apply {
+        background = round(0x1AFFFFFF, 16, STROKE)
+        tag = "auto-install-row"
+        isHapticFeedbackEnabled = false
+    }
+
+    /** A unified switch: clear on/off colour, a readable label and a comfortable 48dp touch target. */
+    private fun switchFor(tag: String, description: String) = Switch(ctx).apply {
+        showText = false
+        thumbTintList = android.content.res.ColorStateList.valueOf(TEXT)
+        trackTintList = android.content.res.ColorStateList.valueOf(0xFF64748B.toInt())
+        minimumWidth = dp(56); minimumHeight = dp(48)
+        this.tag = tag
+        isHapticFeedbackEnabled = false
+        contentDescription = description
+    }
+
+    /** Reflects a switch's state in its colours and in the readable word beside the row title. */
+    private fun paintSwitch(toggle: Switch, row: LinearLayout, on: Boolean, description: String) {
+        toggle.isChecked = on
+        toggle.jumpDrawablesToCurrentState()
+        toggle.trackTintList = android.content.res.ColorStateList.valueOf(if (on) TEAL else 0xFF475569.toInt())
+        toggle.thumbTintList = android.content.res.ColorStateList.valueOf(if (on) 0xFF06201C.toInt() else MUTED)
+        toggle.contentDescription = "$description ${if (on) "شغال" else "مقفول"}"
+        val label = row.findViewWithTag<TextView>("switch-state") ?: row.getChildAt(1) as TextView
+        label.text = if (on) "شغال" else "مقفول"
+        label.setTextColor(if (on) TEAL else MUTED)
+        row.alpha = 1f
+    }
+
+    private fun switchStateWord(on: Boolean) = tv(if (on) "شغال" else "مقفول", 14f, if (on) TEAL else MUTED, true).apply {
+        tag = "switch-state"
+        gravity = Gravity.CENTER
+        background = round(if (on) 0x265EEAD4 else 0x1AFFFFFF, 12, if (on) 0x805EEAD4.toInt() else STROKE, 1)
+        setPadding(dp(10), dp(3), dp(10), dp(3))
+    }
 
     private fun divider() = View(ctx).apply { setBackgroundColor(STROKE) }
     private fun pill(t: String) = tv(t, if (short) 18f else 19f, TEXT, true).apply {
@@ -811,6 +797,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         addView(btnWhatsNew, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6); gravity = Gravity.RIGHT })
         note("التطبيق بيدوّر على نسخة أحدث وينزّلها لوحده. «التحديثات الجديدة» بتقرا فيها اللي اتغير في النسخة اللي على جهازك.", top = 6)
         setting(autoUpdateRow, "لما يشتغل، التطبيق بيدوّر على تحديث وينزّله لوحده من غير ما تسأل. لو قفلته، مش هيفحص ولا ينزّل غير لما تدوس «افحص التحديثات دلوقتي».")
+        setting(autoInstallRow, "مقفول افتراضيًا: بعد ما التنزيل يخلص، التطبيق مش هيفتح المثبّت لوحده. لو شغلته، المثبّت يفتح تلقائيًا أول ما التنزيل يجهز.")
 
         rule()
         addView(heading("إنذار القرب").apply { tag = "alert-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
@@ -833,7 +820,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
         rule()
         addView(heading("تحذير القرب بالكلام").apply { tag = "voice-distance-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        setting(distanceSwitchRow, "لما يشتغل، التطبيق بيقول «من فضلك ابتعد عن الشاشة» لما حد يقرب. لو قفلته، مفيش كلام، لكن الصورة لسه بتعتم وبتقفل زي ما هي.")
+        setting(distanceSwitchRow, "لما يشتغل، التطبيق بيقول «${WarningText.DEFAULT}» لما حد يقرب. لو قفلته، مفيش كلام، لكن الصورة لسه بتعتم وبتقفل زي ما هي.")
 
         rule()
         addView(heading("صوت التنبيهات").apply { tag = "voice-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
@@ -999,7 +986,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         setDimmingEnabled(dimmingOn)
         setLowLightEnabled(lowLightOn)
         setAutoUpdateEnabled(autoUpdateOn)
+        setAutoInstallEnabled(autoInstallOn)
         setDistanceAlertEnabled(distanceOn)
+        paintSwitch(proximitySwitch, proximitySwitchRow, alertOn, "إنذار القرب")
         setDistanceLabel(ProximityController.DEFAULT_DISTANCE_CM)
         root.addView(videoLayer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(topScrim, FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP))
@@ -1112,8 +1101,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         distanceSwitch.setOnCheckedChangeListener(null)
         distanceSwitch.isChecked = on
         distanceSwitch.jumpDrawablesToCurrentState()
-        distanceSwitch.contentDescription = if (on) "تحذير القرب بالكلام شغال" else "تحذير القرب بالكلام مقفول"
-        distanceSwitchLabel.alpha = if (on) 1f else 0.55f
+        paintSwitch(distanceSwitch, distanceSwitchRow, on, "تحذير القرب بالكلام")
     }
 
     fun distanceAlertEnabled() = distanceOn
@@ -1121,8 +1109,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onDistanceAlertToggle(cb: (Boolean) -> Unit) {
         distanceSwitch.setOnCheckedChangeListener { _, on ->
             distanceOn = on
-            distanceSwitch.contentDescription = if (on) "تحذير القرب بالكلام شغال" else "تحذير القرب بالكلام مقفول"
-            distanceSwitchLabel.alpha = if (on) 1f else 0.55f
+            paintSwitch(distanceSwitch, distanceSwitchRow, on, "تحذير القرب بالكلام")
             cb(on)
         }
     }
@@ -1132,7 +1119,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         val c = ProximityController.quantizeDistance(cm)
         distanceSwitchLabel.text = "تحذير القرب بالكلام"
         val (lo, hi) = ProximityController.estimateError(c).let { it.start to it.endInclusive }
-        distanceNote.text = "ده الرقم اللي التطبيق بيحذر عنده. كل ما تزوّده، ينبه من بعيد أكتر. الرقم تقريبي مش قياس، لأن عرض وش الطفل وزاوية الكاميرا مش معروفين بالظبط، فـ${arabicDigits(c.toInt())} سم بتشتغل تقريبًا بين ${arabicDigits(lo.toInt())} و${arabicDigits(hi.toInt())} سم."
+        distanceNote.text = "ده الرقم اللي التطبيق بيحذر عنده. كل ما تزوّده، ينبه من بعيد أكتر. الرقم تقريبي مش قياس، لأن عرض وش الطفل وزاوية الكاميرا مش معروفين بالظبط، فـ${fmt(c.toInt())} سم بتشتغل تقريبًا بين ${fmt(lo.toInt())} و${fmt(hi.toInt())} سم."
     }
 
     fun hideKeyboard() {
@@ -1282,7 +1269,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         soundSettings = settings
         for ((sound, toggle) in soundSwitches) {
             toggle.setOnCheckedChangeListener(null)
-            toggle.isChecked = settings.isEnabled(sound)
+            paintSwitch(toggle, soundRows.getValue(sound), settings.isEnabled(sound), sound.label)
         }
         setVoiceTone(settings.choice)
     }
@@ -1315,6 +1302,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     /** Every alert line keeps its own switch; none of them can silence another. */
     fun onAppSoundToggled(cb: (AppAlertSound, Boolean) -> Unit) {
         for ((sound, toggle) in soundSwitches) toggle.setOnCheckedChangeListener { _, enabled ->
+            paintSwitch(toggle, soundRows.getValue(sound), enabled, sound.label)
             soundSettings = soundSettings.withEnabled(sound, enabled)
             cb(sound, enabled)
         }
@@ -1324,9 +1312,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun setProximityAlertSettings(settings: ProximityAlertSettings) {
         alertOn = settings.enabled
         alertMode = settings.mode
-        proximitySwitch.isChecked = alertOn
-        proximitySwitch.contentDescription = if (alertOn) "إنذار القرب شغال" else "إنذار القرب مقفول"
         proximitySwitch.setOnCheckedChangeListener(null)
+        paintSwitch(proximitySwitch, proximitySwitchRow, alertOn, "إنذار القرب")
         setAlertMode(alertMode)
     }
 
@@ -1350,7 +1337,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onProximityAlertToggle(cb: (Boolean) -> Unit) {
         proximitySwitch.setOnCheckedChangeListener { _, on ->
             alertOn = on
-            proximitySwitch.contentDescription = if (on) "إنذار القرب شغال" else "إنذار القرب مقفول"
+            paintSwitch(proximitySwitch, proximitySwitchRow, on, "إنذار القرب")
             cb(on)
         }
     }
@@ -1398,9 +1385,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         escapeSwitch.setOnCheckedChangeListener(null)
         escapeSwitch.isChecked = on
         escapeSwitch.jumpDrawablesToCurrentState()
-        escapeSwitch.contentDescription =
-            if (on) "تعديل الإعدادات من شاشة الخطر شغال" else "تعديل الإعدادات من شاشة الخطر مقفول"
-        escapeRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+        paintSwitch(escapeSwitch, escapeRow, on, "تعديل الإعدادات من شاشة الخطر")
         applyDangerExitVisibility()
     }
 
@@ -1409,7 +1394,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onDangerEscapeToggle(cb: (Boolean) -> Unit) {
         escapeSwitch.setOnCheckedChangeListener { _, on ->
             escapeOn = on
-            escapeRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+            paintSwitch(escapeSwitch, escapeRow, on, "تعديل الإعدادات من شاشة الخطر")
             applyDangerExitVisibility()
             cb(on)
         }
@@ -1431,8 +1416,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         dimmingSwitch.setOnCheckedChangeListener(null)
         dimmingSwitch.isChecked = on
         dimmingSwitch.jumpDrawablesToCurrentState()
-        dimmingSwitch.contentDescription = if (on) "تعتيم الصورة شغال" else "تعتيم الصورة مقفول"
-        dimmingRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+        paintSwitch(dimmingSwitch, dimmingRow, on, "تعتيم الصورة")
     }
 
     fun dimmingEnabled() = dimmingOn
@@ -1440,8 +1424,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onDimmingToggle(cb: (Boolean) -> Unit) {
         dimmingSwitch.setOnCheckedChangeListener { _, on ->
             dimmingOn = on
-            dimmingSwitch.contentDescription = if (on) "تعتيم الصورة شغال" else "تعتيم الصورة مقفول"
-            dimmingRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+            paintSwitch(dimmingSwitch, dimmingRow, on, "تعتيم الصورة")
             cb(on)
         }
     }
@@ -1452,8 +1435,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         lowLightSwitch.setOnCheckedChangeListener(null)
         lowLightSwitch.isChecked = on
         lowLightSwitch.jumpDrawablesToCurrentState()
-        lowLightSwitch.contentDescription = if (on) "تنبيه الإضاءة الضعيفة شغال" else "تنبيه الإضاءة الضعيفة مقفول"
-        lowLightRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+        paintSwitch(lowLightSwitch, lowLightRow, on, "تنبيه الإضاءة الضعيفة")
     }
 
     fun lowLightEnabled() = lowLightOn
@@ -1461,8 +1443,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onLowLightToggle(cb: (Boolean) -> Unit) {
         lowLightSwitch.setOnCheckedChangeListener { _, on ->
             lowLightOn = on
-            lowLightSwitch.contentDescription = if (on) "تنبيه الإضاءة الضعيفة شغال" else "تنبيه الإضاءة الضعيفة مقفول"
-            lowLightRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+            paintSwitch(lowLightSwitch, lowLightRow, on, "تنبيه الإضاءة الضعيفة")
             cb(on)
         }
     }
@@ -1473,8 +1454,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         autoUpdateSwitch.setOnCheckedChangeListener(null)
         autoUpdateSwitch.isChecked = on
         autoUpdateSwitch.jumpDrawablesToCurrentState()
-        autoUpdateSwitch.contentDescription = if (on) "التحديثات لوحدها شغالة" else "التحديثات لوحدها مقفولة"
-        autoUpdateRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+        paintSwitch(autoUpdateSwitch, autoUpdateRow, on, "نزّل التحديثات لوحدها")
     }
 
     fun autoUpdateEnabled() = autoUpdateOn
@@ -1482,8 +1462,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onAutoUpdateToggle(cb: (Boolean) -> Unit) {
         autoUpdateSwitch.setOnCheckedChangeListener { _, on ->
             autoUpdateOn = on
-            autoUpdateSwitch.contentDescription = if (on) "التحديثات لوحدها شغالة" else "التحديثات لوحدها مقفولة"
-            autoUpdateRow.getChildAt(1).alpha = if (on) 1f else 0.55f
+            paintSwitch(autoUpdateSwitch, autoUpdateRow, on, "نزّل التحديثات لوحدها")
             cb(on)
         }
     }
@@ -1491,14 +1470,30 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun setDangerScreenEnabled(on: Boolean) {
         dangerOn = on
         dangerSwitch.setOnCheckedChangeListener(null)
-        dangerSwitch.isChecked = on
-        dangerSwitch.jumpDrawablesToCurrentState()
+        paintSwitch(dangerSwitch, dangerRow, on, "شاشة الخطر")
+    }
+
+    /** Automatic installer opening after a download: off by default, a separate consent from checking. */
+    fun setAutoInstallEnabled(on: Boolean) {
+        autoInstallOn = on
+        autoInstallSwitch.setOnCheckedChangeListener(null)
+        paintSwitch(autoInstallSwitch, autoInstallRow, on, "افتح المثبّت تلقائياً")
+    }
+
+    fun autoInstallEnabled() = autoInstallOn
+
+    fun onAutoInstallToggle(cb: (Boolean) -> Unit) {
+        autoInstallSwitch.setOnCheckedChangeListener { _, on ->
+            autoInstallOn = on
+            paintSwitch(autoInstallSwitch, autoInstallRow, on, "افتح المثبّت تلقائياً")
+            cb(on)
+        }
     }
 
     fun dangerScreenEnabled() = dangerOn
 
     fun onDangerScreenToggle(cb: (Boolean) -> Unit) {
-        dangerSwitch.setOnCheckedChangeListener { _, on -> dangerOn = on; cb(on) }
+        dangerSwitch.setOnCheckedChangeListener { _, on -> dangerOn = on; paintSwitch(dangerSwitch, dangerRow, on, "شاشة الخطر"); cb(on) }
     }
 
     private var chromeTarget = true

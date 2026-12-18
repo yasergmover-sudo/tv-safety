@@ -6,7 +6,10 @@ package com.smarttvsafety.app
  */
 object WarningText {
     /** What the app says until he types something of his own. */
-    const val DEFAULT = "من فضلك ابتعد عن الشاشة"
+    const val DEFAULT = "من فضلك ابتعد عن شاشه"
+
+    /** The default shipped before 0.4.26; an untouched saved default migrates to [DEFAULT]. */
+    const val LEGACY_DEFAULT = "من فضلك ابتعد عن الشاشة"
 
     /** Long enough for a full sentence, short enough that the child hears it before he is at the screen. */
     const val MAX_LENGTH = 120
@@ -18,8 +21,10 @@ object WarningText {
     fun sanitize(input: String?): String {
         val oneLine = (input ?: "").replace(Regex("\\s+"), " ").trim()
         if (oneLine.isEmpty()) return DEFAULT
+        if (oneLine == LEGACY_DEFAULT) return DEFAULT
         if (oneLine.length <= MAX_LENGTH) return oneLine
-        return oneLine.take(MAX_LENGTH).trim()
+        val cut = oneLine.take(MAX_LENGTH).trim()
+        return if (cut == LEGACY_DEFAULT) DEFAULT else cut
     }
 
     fun isDefault(text: String): Boolean = sanitize(text) == DEFAULT

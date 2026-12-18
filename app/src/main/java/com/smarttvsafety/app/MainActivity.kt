@@ -92,12 +92,14 @@ class MainActivity : AppCompatActivity() {
     private val dangerGrace = DangerGrace()
     /** Automatic update check and download, with its own switch. */
     @Volatile private var autoUpdateOn = true
+    /** Open the installer by itself once the download is ready: off by default, a separate choice. */
+    @Volatile private var autoInstallOn = false
     /** He asked for this download himself, so it may run even with automatic updates switched off. */
     @Volatile private var installRequested = false
     /** The distance alert's own switch: off means no distance-based alert, everything else unchanged. */
     @Volatile private var distanceAlertOn = true
     private var appSoundSettings = AppSoundSettings()
-    private val proximityCadence = AlertCadence()
+    private val proximityVoice = ProximityVoice()
     private var player: WarningPlayer? = null
     /** One voice at a time: every spoken line asks here before it starts. */
     private val arbiter = LineArbiter()
@@ -150,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         )
         distanceAlertOn = proximityAlertSettings.distanceVoice
         autoUpdateOn = prefs.getBoolean(AUTO_UPDATE_KEY, true)
+        autoInstallOn = prefs.getBoolean(AUTO_INSTALL_KEY, false)
         warningText = WarningText.sanitize(prefs.getString(WARNING_TEXT_KEY, null))
         // The alert sounds are one choice: the saved sound, or the first one on a device with none yet.
         appSoundSettings = AppSoundSettings.fromPreference(
@@ -185,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             appSoundSettings = appSoundSettings.withChoice(tone)
             prefs.edit().putString(VOICE_TONE_KEY, tone.preferenceValue).apply()
             player?.style = VoiceStyle.FUNNY.forTone(tone)
-            warnings.reset(); proximityCadence.reset(); arbiter.reset()
+            warnings.reset(); proximityVoice.reset(); arbiter.reset()
             player?.stopDistanceWarning(); spokenWarning?.stop()
             pokeControls(30000)
         }
@@ -195,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         ui.setDimmingEnabled(proximityAlertSettings.dimming)
         ui.setLowLightEnabled(prefs.getBoolean(LOW_LIGHT_KEY, true))
         ui.setAutoUpdateEnabled(autoUpdateOn)
+        ui.setAutoInstallEnabled(autoInstallOn)
         ui.setDistanceAlertEnabled(distanceAlertOn)
         ui.setDistanceLabel(controller.distanceCm)
         ui.onDistanceAlertToggle { on ->
@@ -203,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean(DISTANCE_ON_KEY, on).apply()
             // Stop only distance/proximity alerts; the independent camera-blind warning must continue.
             controller.reset()
-            proximityCadence.reset()
+            proximityVoice.reset()
             warnings.reset()
             arbiter.finished(LineKind.DISTANCE)
             arbiter.finished(LineKind.PROXIMITY)
@@ -322,12 +326,18 @@ class MainActivity : AppCompatActivity() {
             if (on && foreground) updatePoll.run()
             pokeControls(30000)
         }
+        // Separate from download: opening the installer is its own consent and starts off.
+        ui.onAutoInstallToggle { on ->
+            autoInstallOn = on
+            prefs.edit().putBoolean(AUTO_INSTALL_KEY, on).apply()
+            pokeControls(30000)
+        }
         ui.onDangerExit { onDangerExitHeld() }
         player = warningPlayer
         ui.onProximityAlertToggle { on ->
             proximityAlertSettings = proximityAlertSettings.copy(enabled = on)
             prefs.edit().putBoolean("proximity_alert_enabled", on).apply()
-            proximityCadence.reset()
+            proximityVoice.reset()
             if (on) {
                 warningPlayer.stopDistanceWarning()
                 spokenWarning?.stopTag(LineKind.DISTANCE.tag)
@@ -343,7 +353,7 @@ class MainActivity : AppCompatActivity() {
         ui.onProximityAlertModeSelected { selected ->
             proximityAlertSettings = proximityAlertSettings.copy(mode = selected)
             prefs.edit().putString("proximity_alert_mode", selected.preferenceValue).apply()
-            if (!selected.playsVoice) { proximityCadence.reset(); warningPlayer.stopProximityAlert() }
+            if (!selected.playsVoice) { proximityVoice.reset(); warningPlayer.stopProximityAlert() }
             pokeControls(30000)
         }
         // The same line the alert itself says, so the test is the sound he will actually hear.
@@ -501,7 +511,7 @@ class MainActivity : AppCompatActivity() {
         ui.seek.progress = ProximityController.progressFromDistance(cm)
         ui.setDistanceText(cm)
         ui.setDistanceLabel(cm)
-        controller.reset(); warnings.reset(); proximityCadence.reset()
+        controller.reset(); warnings.reset(); proximityVoice.reset()
     }
     /**
      * He held the control on the danger screen. The overlay steps aside, the picture comes back and
@@ -659,7 +669,7 @@ class MainActivity : AppCompatActivity() {
                         downloading = false
                         if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(info.version))
                         showDownloadStatus("جاهز. بنفتح التثبيت", true)
-                        if ((installAfter || installRequested || autoUpdateOn) && !installLaunched) {
+                        if ((installAfter || installRequested || autoInstallOn) && !installLaunched) {
                             installLaunched = true
                             launchInstaller(ready)
                         }
@@ -689,7 +699,7 @@ class MainActivity : AppCompatActivity() {
             is DownloadUiState.Running -> {
                 downloading = true
                 downloadPercent = TransferFormat.percent(state.bytes, state.total)
-                showDownloadStatus(if (state.waitingForNetwork) "مستني الشبكة…" else "بينزّل… $downloadPercent%", false)
+                showDownloadStatus(if (state.waitingForNetwork) "مستني الشبكة…" else "بينزّل… ${fmtPercent(downloadPercent)}", false)
                 if (progressOpen) ui.showUpdateProgress(
                     UpdateProgressUi.Downloading(state.version, state.bytes, state.total, state.bytesPerSecond, state.waitingForNetwork)
                 )
@@ -698,18 +708,27 @@ class MainActivity : AppCompatActivity() {
                 downloading = false
                 downloadPercent = 100
                 // Ready is emitted only after the service has verified the digest and installed signer.
+                // Re-check the file on disk (hash + signer + version) off the UI thread before installing.
                 val info = pendingUpdate
-                val candidate = info?.let { java.io.File(java.io.File(cacheDir, "updates"), "${it.sha256}.apk") }
-                downloadedApk = candidate?.takeIf { it.isFile && it.length() == (info?.size ?: -1L) }
-                showDownloadStatus(if (downloadedApk != null) "جاهز. بنفتح التثبيت" else "التحديث نزل", downloadedApk != null)
+                showDownloadStatus("التحديث نزل", false)
                 if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(state.version))
-                // At 100% the installer opens by itself: no button press of his own. Android still
-                // asks its own one confirmation question for a sideloaded app.
-                val file = downloadedApk
-                if (file != null && !installLaunched && (autoUpdateOn || installRequested)) {
-                    installLaunched = true
-                    launchInstaller(file)
-                }
+                if (info == null) return
+                try {
+                    checkExecutor.submit {
+                        val ready = Updater.existingFile(applicationContext, info)
+                        runOnUiThread {
+                            if (isDestroyed) return@runOnUiThread
+                            downloadedApk = ready
+                            showDownloadStatus(if (ready != null) "جاهز. بنفتح التثبيت" else "التحديث نزل", ready != null)
+                            if (progressOpen) ui.showUpdateProgress(UpdateProgressUi.Ready(state.version))
+                            // Opening the installer needs his consent: the auto-install switch or his own tap.
+                            if (ready != null && !installLaunched && (autoInstallOn || installRequested || installAfterPermission)) {
+                                installLaunched = true
+                                launchInstaller(ready)
+                            }
+                        }
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) {}
             }
             is DownloadUiState.Failed -> {
                 downloading = false
@@ -961,8 +980,8 @@ class MainActivity : AppCompatActivity() {
                     label = when {
                         classifierError != null || slowGuard.tripped -> "الموديل مش شغال"
                         b.childScore == null -> "بيحلل…"
-                        ModeSelector.isChild(b.childScore) -> "طفل (%d%%)".format((b.childScore * 100).toInt())
-                        else -> "كبير (%d%%)".format(((1 - b.childScore) * 100).toInt())
+                        ModeSelector.isChild(b.childScore) -> "طفل ${fmtPercent((b.childScore * 100).toInt())}"
+                        else -> "كبير ${fmtPercent(((1 - b.childScore) * 100).toInt())}"
                     }
                 }
                 val nearFraction = ProximityController.faceFractionForDistance(controller.distanceCm)
@@ -1070,51 +1089,18 @@ class MainActivity : AppCompatActivity() {
         val closeness = if (distanceAlertOn) controller.closeness(raw.smoothed).coerceIn(0f, 1f) else 0f
         val proximityVoiceEnabled = distanceAlertOn && proximityAlertSettings.enabled &&
             proximityAlertSettings.mode.playsVoice
-        val proximityActive = proximityVoiceEnabled && closeness >= PROXIMITY_WARNING_THRESHOLD
+        val proximityActive = ProximityWarning.isActive(closeness, proximityVoiceEnabled)
         val speech = spokenWarning
         val voiceBusy = arbiter.busy || player?.isBusy == true || speech?.isSpeaking == true
-        // Backed off: the alert line is stale, so it is dropped now and not left talking over the praise.
+        // Backed off: the warning stops at once; it is said only while the child is close.
         if (!proximityActive) {
             player?.stopProximityAlert()
             speech?.stopTag(LineKind.PROXIMITY.tag)
         }
-        // The repeat waits for its turn instead of cutting the line in progress; refused, it tries again
-        // as soon as the voice is free, because the child is still close.
-        val alertStartsNow = proximityCadence.shouldPlay(proximityActive, now, voiceBusy)
-        if (alertStartsNow && !say(LineKind.PROXIMITY, warningText) { player?.playProximityAlert() == true }) {
-            proximityCadence.reset()
-        }
-
-        val counts = player?.counts() ?: emptyMap()
-        // The staged distance lines are part of the alert itself; the rest keep their own switches.
-        val eventEnabledCounts = counts.filter { (clip, _) ->
-            val group = when (clip) {
-                VoiceWarnings.Clip.CALM, VoiceWarnings.Clip.STRONG -> null
-                VoiceWarnings.Clip.OFF -> AppAlertSound.OFF
-                VoiceWarnings.Clip.PRAISE -> AppAlertSound.PRAISE
-                VoiceWarnings.Clip.NONE -> null
-            }
-            group == null || appSoundSettings.isEnabled(group)
-        }
-        // The staged lines belong to the same alert, so they answer to the same switches: with the
-        // voice switched off, or the alert set to «شاشة بس», nothing is said at all.
-        val decision = if (proximityVoiceEnabled) warnings.onUpdate(closeness, st.off, now, eventEnabledCounts)
-        else { warnings.reset(); VoiceWarnings.Decision() }
-        if (decision.clip != VoiceWarnings.Clip.NONE) {
-            val kind = when (decision.clip) {
-                VoiceWarnings.Clip.OFF -> LineKind.SCREEN_OFF
-                VoiceWarnings.Clip.PRAISE -> LineKind.COURTESY
-                else -> LineKind.DISTANCE
-            }
-            // The device's calm Arabic voice says the line; the bundled recording is only the fallback
-            // for a device with no Arabic voice, so nothing harsh is heard on a device that has one.
-            val line = GentleLines.forClip(decision.clip, appSoundSettings.choice)
-            if (line != null) say(kind, line) { player?.play(decision.clip, decision.slot) == true }
-        }
-        // Backed off: whatever distance line is still playing is about something that already ended.
-        if (closeness < warnings.clearBelow || !proximityVoiceEnabled) {
-            player?.stopDistanceWarning()
-            speech?.stopTag(LineKind.PROXIMITY.tag, LineKind.DISTANCE.tag, LineKind.SCREEN_OFF.tag)
+        // One source only: his sentence through the proximity cadence, never the staged extra lines.
+        val line = proximityVoice.lineFor(proximityActive, now, voiceBusy, warningText)
+        if (line != null && !say(LineKind.PROXIMITY, line) { player?.playProximityAlert() == true }) {
+            proximityVoice.reset()
         }
 
         val dangerScreen = proximityAlertSettings.showsDangerScreen
@@ -1133,7 +1119,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         /** The spoken line starts at 70% of the distance he set; the danger screen at 100% of it. */
-        const val PROXIMITY_WARNING_THRESHOLD = 0.70f
+        const val PROXIMITY_WARNING_THRESHOLD = ProximityWarning.THRESHOLD
         const val PROXIMITY_ENABLED_NOTICE = "إنذار القرب اتفعّل، تقدر تقفله من الإعدادات"
         /** The distance in centimetres at which the alert fires. */
         internal const val DISTANCE_KEY = "alert_distance_cm"
@@ -1156,6 +1142,8 @@ class MainActivity : AppCompatActivity() {
         internal const val LOW_LIGHT_KEY = "low_light_warning"
         /** The update check and download that run on their own. */
         internal const val AUTO_UPDATE_KEY = "auto_update_enabled"
+        /** Open the installer automatically when the download is ready; off unless he turns it on. */
+        internal const val AUTO_INSTALL_KEY = "auto_install_enabled"
         private const val VIDEO_POSITION_KEY = "video_position_ms"
         private const val VIDEO_URI_STATE_KEY = "video_uri_state"
         private const val VIDEO_POSITION_STATE_KEY = "video_position_state"

@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 from typing import Any
 
 PACKAGE = "com.yasser.tvdim"
-ACTIVITY = "com.yasser.tvdim/.MainActivity"
+ACTIVITY = "com.yasser.tvdim/com.smarttvsafety.app.MainActivity"
 RELEASE_TAG = os.environ["RELEASE_TAG"]
 VERSION_MATCH = re.fullmatch(r"v(\d+\.\d+\.\d+)", RELEASE_TAG)
 if not VERSION_MATCH:
@@ -770,7 +770,9 @@ def app_pid() -> str:
 
 def activity_resumed() -> bool:
     text = dev("dumpsys activity activities")
-    return bool(re.search(r"(mResumedActivity|topResumedActivity)[^\n]*com\.yasser\.tvdim/\.MainActivity", text))
+    return bool(re.search(
+        r"(mResumedActivity|topResumedActivity)[^\n]*com\.yasser\.tvdim/com\.smarttvsafety\.app\.MainActivity",
+        text))
 
 
 def audio_snapshot(label: str) -> tuple[str, str]:
@@ -1264,7 +1266,12 @@ def run_ui_phase() -> None:
     if not app_pid():
         raise TestFailure("app process died when sent to the background")
     dev(f"am start -n {ACTIVITY}", timeout=30)
-    time.sleep(1.5)
+    return_deadline = time.time() + 15
+    while time.time() < return_deadline and not activity_resumed():
+        time.sleep(0.5)
+    if not activity_resumed():
+        raise TestFailure("app did not return to the foreground after HOME and am start")
+    time.sleep(0.5)
     after_lifecycle = read_preferences()
     for _, key_suffix, _ in GROUPS:
         pref = f"sound_group_{key_suffix}"

@@ -24,7 +24,7 @@ import org.junit.Test
  */
 class ControlsTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
@@ -93,8 +93,11 @@ class ControlsTest {
         s.onMenuToggle()
         tap(byText(s.root, "للأطفال فقط"))
         s.onMenuToggle()
-        tap(byText(s.root, "للجميع"))
+        tap(byText(s.root, "✓  للجميع"))
         assertEquals(listOf(Mode.CHILD_ONLY, Mode.ALL), picked)
+        // The current mode carries a tick, not only a filled colour.
+        s.onMenuToggle()
+        assertTrue(all(s.root).any { it is TextView && it.text.toString() == "✓  للجميع" })
     }
 
     // ---- updates

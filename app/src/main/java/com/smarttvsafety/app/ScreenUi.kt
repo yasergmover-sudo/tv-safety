@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -138,22 +139,24 @@ class HoldFillView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val half = stroke / 2f
+        val r = h / 2f
         box.set(half, half, w - half, h - half)
         if (progress > 0.001f) {
             // Arabic reads right to left, so the fill grows from the right edge, the way the word starts.
             val full = w - 2f * half
             filled.set(w - half - full * progress, half, w - half, h - half)
-            canvas.drawRoundRect(filled, radius, radius, fill)
+            canvas.drawRoundRect(filled, r, r, fill)
         }
         // Focus from the remote, and the hold itself, both brighten the edge: the control answers.
+        // Even before any press the pill keeps a visible outline, so it reads as something to hold.
         border.color = when {
             progress > 0.001f -> 0xFFFFFFFF.toInt()
-            focused -> 0xE6FFFFFF.toInt()
-            else -> 0x80FFFFFF.toInt()
+            focused -> 0xFFFFFFFF.toInt()
+            else -> 0xB3FFFFFF.toInt()
         }
         border.strokeWidth = if (focused) stroke * 1.6f else stroke
         box.set(border.strokeWidth / 2f, border.strokeWidth / 2f, w - border.strokeWidth / 2f, h - border.strokeWidth / 2f)
-        canvas.drawRoundRect(box, radius, radius, border)
+        canvas.drawRoundRect(box, r, r, border)
     }
 }
 
@@ -225,6 +228,8 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val offDist = tv("", 22f, MUTED).apply { gravity = Gravity.CENTER }
     /** The sign carries the whole message: a red triangle and nothing written on the screen. */
     private val dangerTriangle = WarningTriangleView(ctx)
+    /** One plain line under the triangle: the sign shows the danger, this names it. */
+    private val dangerSub = tv("قربت جداً من الشاشة", if (short) 18f else 24f, MUTED).apply { gravity = Gravity.CENTER; tag = "danger-sub" }
     private val offGlow = View(ctx).apply {
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000)).apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = dp(300).toFloat(); colors = intArrayOf(0x66FF3B3B, 0x00000000); setGradientCenter(0.5f, 0.5f)
@@ -243,11 +248,13 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val dangerContent = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
         visibility = View.GONE
-        addView(dangerTriangle, LinearLayout.LayoutParams(dp(if (short) 300 else 560), dp(if (short) 264 else 494)))
+        // On a short phone the triangle leaves room for its line and the hold pill below it.
+        addView(dangerTriangle, LinearLayout.LayoutParams(dp(if (short) 200 else 560), dp(if (short) 176 else 494)))
+        addView(dangerSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (short) 10 else 18) })
     }
     // ---- the way out of the danger screen: press and hold, never a tap
     private val holdFill = HoldFillView(ctx)
-    private val holdLabel = tv("إعدادات", if (short) 13f else 15f, MUTED, true).apply {
+    private val holdLabel = tv("اضغط واستمر ثانيتين", if (short) 16f else 19f, TEXT, true).apply {
         gravity = Gravity.CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -286,8 +293,13 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         visibility = View.GONE; alpha = 0f; background = ColorDrawableCompat(BG)
         addView(offGlow, FrameLayout.LayoutParams(dp(900), dp(900), Gravity.CENTER))
         addView(offContent, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(dangerContent, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(dangerExit, FrameLayout.LayoutParams(dp(if (short) 132 else 156), dp(if (short) 38 else 44), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(if (short) 18 else 30) })
+        // On a short phone the triangle sits in the space above the hold pill instead of the whole
+        // screen's centre, so its line can never land on the pill.
+        addView(dangerContent, FrameLayout.LayoutParams(-2, -2).apply {
+            gravity = if (short) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+            bottomMargin = if (short) dp(74) else 0
+        })
+        addView(dangerExit, FrameLayout.LayoutParams(dp(if (short) 176 else 220), dp(if (short) 46 else 56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(if (short) 16 else 30) })
     }
 
     private fun startExitTicker() {
@@ -396,7 +408,9 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
             topMargin = overlap
         })
         addView(chevron, FrameLayout.LayoutParams(arrowSize, arrowSize, Gravity.TOP or Gravity.START).apply {
-            marginStart = dp(18)
+            // Sits inside the card, 8dp from its edge, never dangling over the gauge.
+            marginStart = dp(8)
+            topMargin = overlap + dp(8)
         })
         chevron.translationZ = dp(12).toFloat()
         chevron.setPadding(0, 0, 0, 0)
@@ -411,10 +425,12 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     private val menuSettings = menuRow("إعدادات")
     private val btnAll = menuRow("للجميع")
     private val btnChild = menuRow("للأطفال فقط")
-    private val menuBtn = tv("\u25BE", 22f, TEXT, true).apply {
+    private val menuBtn = tv("\u2630", 24f, TEXT, true).apply {
         gravity = Gravity.CENTER
-        background = round(0x33000000, 30, 0x40FFFFFF)
-        setPadding(dp(16), dp(2), dp(16), dp(2))
+        // Solid on purpose: the one door to settings must stay readable over a bright video frame.
+        background = round(0xCC0E1626.toInt(), 22, 0x66FFFFFF, 2)
+        setPadding(dp(18), dp(8), dp(18), dp(8))
+        minimumWidth = dp(48); minimumHeight = dp(48)
         contentDescription = "الإعدادات والوضع"
     }
     private val menuCard = LinearLayout(ctx).apply {
@@ -774,75 +790,125 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         gravity = Gravity.CENTER; background = round(0x1AFFFFFF, 26, STROKE)
         setPadding(dp(if (short) 18 else 24), dp(if (short) 6 else 14), dp(if (short) 18 else 24), dp(if (short) 6 else 14))
     }
+    /** The three settings pages, in reading order: updates, protection, and voice and video. */
+    private val settingsPageKeys = arrayOf("updates", "protection", "media")
+    private val settingsPageTitles = arrayOf("التحديثات", "الحماية", "الصوت والفيديو")
+    private var settingsPage = 0
+    private val settingsPages = Array(3) { i ->
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            tag = "settings-page-${settingsPageKeys[i]}"
+            visibility = if (i == 0) View.VISIBLE else View.GONE
+        }
+    }
+    private val settingsTabs = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+        tag = "settings-tabs"
+        settingsPageTitles.forEachIndexed { i, title ->
+            addView(tv(title, if (short) 15f else 17f, TEXT, true).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                setPadding(dp(if (short) 8 else 14), dp(6), dp(if (short) 8 else 14), dp(6))
+                tag = "settings-tab-${settingsPageKeys[i]}"
+                isClickable = true; isFocusable = true
+                setOnClickListener { selectSettingsPage(settingsPageKeys[i]) }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = dp(8) })
+        }
+    }
     private val panelContent = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
         background = round(if (narrow) 0xFF0E1626.toInt() else 0xF50E1626.toInt(), 30, STROKE, 2)
-        setPadding(dp(if (short) 20 else 24), dp(if (short) 10 else 20), dp(if (short) 20 else 24), dp(if (short) 12 else 22))
+        setPadding(dp(if (short) 20 else 24), dp(if (short) 10 else 16), dp(if (short) 20 else 24), dp(if (short) 12 else 20))
         val sectionGap = dp(if (short) 10 else 14)
-        fun heading(text: String) = tv(text, 20f, TEXT, true)
-        // One muted line under a row: what it does when it is on, and what happens when it is off.
-        fun note(text: String, top: Int = 2) = tv(text, if (short) 15f else 16f, MUTED).apply {
-            setLineSpacing(dp(3).toFloat(), 1f)
-            tag = "setting-note"
-        }.also { view -> addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top); rightMargin = dp(12) }) }
-        fun rule() = addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap })
-        // A setting and its own line, in that order, so the column reads row, line, row, line.
-        fun setting(view: View, text: String) {
-            addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            note(text, top = 4)
+        fun heading(p: LinearLayout, text: String, tag: String) {
+            p.addView(tv(text, 20f, TEXT, true).apply { this.tag = tag }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
+        }
+        // One muted line under a row, kept to two lines so the page stays short.
+        fun note(p: LinearLayout, text: String, top: Int = 2) {
+            p.addView(tv(text, if (short) 15f else 16f, MUTED).apply {
+                setLineSpacing(dp(3).toFloat(), 1f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END; tag = "setting-note"
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top); rightMargin = dp(12) })
+        }
+        // A long explanation folds behind a «؟» button that opens two plain lines on demand.
+        fun explained(p: LinearLayout, text: String, top: Int = 4) {
+            val line = tv(text, if (short) 15f else 16f, MUTED).apply {
+                setLineSpacing(dp(3).toFloat(), 1f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                tag = "setting-note"; visibility = View.GONE
+            }
+            val help = tv("؟", if (short) 16f else 18f, TEAL, true).apply {
+                gravity = Gravity.CENTER
+                background = round(0x265EEAD4, 20, 0x805EEAD4.toInt(), 1)
+                minWidth = dp(44); minHeight = dp(44)
+                setPadding(dp(10), 0, dp(10), 0)
+                tag = "setting-help"; isClickable = true; isFocusable = true
+                contentDescription = "اشرح أكتر"
+                setOnClickListener {
+                    val open = line.visibility != View.VISIBLE
+                    line.visibility = if (open) View.VISIBLE else View.GONE
+                    contentDescription = if (open) "اقفل الشرح" else "اشرح أكتر"
+                }
+            }
+            p.addView(help, LinearLayout.LayoutParams(-2, dp(44)).apply { topMargin = dp(2); gravity = Gravity.RIGHT })
+            p.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top); rightMargin = dp(12) })
+        }
+        fun rule(p: LinearLayout) { p.addView(divider(), LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = sectionGap }) }
+        fun setting(p: LinearLayout, view: View, text: String) {
+            p.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            explained(p, text)
         }
 
-        addView(btnCheck, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT })
-        addView(checkStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); rightMargin = dp(12) })
-        addView(btnWhatsNew, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6); gravity = Gravity.RIGHT })
-        note("التطبيق بيدوّر على نسخة أحدث وينزّلها لوحده. «التحديثات الجديدة» بتقرا فيها اللي اتغير في النسخة اللي على جهازك.", top = 6)
-        setting(autoUpdateRow, "لما يشتغل، التطبيق بيدوّر على تحديث وينزّله لوحده من غير ما تسأل. لو قفلته، مش هيفحص ولا ينزّل غير لما تدوس «افحص التحديثات دلوقتي».")
-        setting(autoInstallRow, "مقفول افتراضيًا: بعد ما التنزيل يخلص، التطبيق مش هيفتح المثبّت لوحده. لو شغلته، المثبّت يفتح تلقائيًا أول ما التنزيل يجهز.")
+        addView(settingsTabs, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (short) 6 else 10) })
+        for (p in settingsPages) addView(p, LinearLayout.LayoutParams(-1, -2))
 
-        rule()
-        addView(heading("إنذار القرب").apply { tag = "alert-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        setting(proximitySwitchRow, "ده مفتاح الإنذار كله. لو قفلته، مفيش تنبيه ولا تعتيم ولا شاشة سودا لما حد يقرب، لكن تنبيه الكاميرا المتغطية والإضاءة الضعيفة لسه شغالين.")
-        addView(alertModeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        note("«شاشة بس» يعني من غير كلام، «صوت بس» يعني من غير شاشة، و«الاتنين» يعني الاتنين مع بعض.", top = 4)
-        addView(btnAlertTest, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        note("بيسمّعك التحذير دلوقتي، عشان تعرف صوته قبل ما تحتاجه.", top = 4)
+        // ---- page 1: التحديثات
+        val up = settingsPages[0]
+        up.addView(btnCheck, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT })
+        up.addView(checkStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); rightMargin = dp(12) })
+        up.addView(btnWhatsNew, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6); gravity = Gravity.RIGHT })
+        explained(up, "التطبيق بيدوّر على نسخة أحدث وينزّلها لوحده. «التحديثات الجديدة» بتقرا فيها اللي اتغير في النسخة اللي على جهازك.", top = 6)
+        setting(up, autoUpdateRow, "لما يشتغل، التطبيق بيدوّر على تحديث وينزّله لوحده من غير ما تسأل. لو قفلته، مش هيفحص ولا ينزّل غير لما تدوس «افحص التحديثات دلوقتي».")
+        setting(up, autoInstallRow, "مقفول افتراضيًا: بعد ما التنزيل يخلص، التطبيق مش هيفتح المثبّت لوحده. لو شغلته، المثبّت يفتح تلقائيًا أول ما التنزيل يجهز.")
 
-        rule()
-        addView(heading("مسافة التحذير").apply { tag = "distance-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        addView(distanceRowWrap, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        addView(distanceNote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); rightMargin = dp(12) })
+        // ---- page 2: الحماية
+        val pr = settingsPages[1]
+        heading(pr, "إنذار القرب", "alert-heading")
+        setting(pr, proximitySwitchRow, "ده مفتاح الإنذار كله. لو قفلته، مفيش تنبيه ولا تعتيم ولا شاشة سودا لما حد يقرب، لكن تنبيه الكاميرا المتغطية والإضاءة الضعيفة لسه شغالين.")
+        pr.addView(alertModeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        note(pr, "«شاشة بس» يعني من غير كلام، «صوت بس» يعني من غير شاشة، و«الاتنين» يعني الاتنين مع بعض.", top = 6)
+        pr.addView(btnAlertTest, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        note(pr, "بيسمّعك التحذير دلوقتي، عشان تعرف صوته قبل ما تحتاجه.", top = 4)
+        rule(pr)
+        heading(pr, "مسافة التحذير", "distance-heading")
+        pr.addView(distanceRowWrap, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        pr.addView(distanceNote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); rightMargin = dp(12) })
+        rule(pr)
+        heading(pr, "الشاشة والصورة", "screen-heading")
+        setting(pr, dangerRow, "لما تشغلها، شاشة سودا بمثلث أحمر كبير تظهر لو حد قرب خالص. لو قفلتها، مفيش شاشة سودا خالص.")
+        setting(pr, escapeRow, "لما يشتغل، الشاشة السودا مش بتغطي إعدادات التطبيق، وتفتحها من زرار «الإعدادات» اللي تحت لو ضغطت عليه ثانيتين. لو قفلته، الشاشة بتغطي كل حاجة ومفيش طريقة تخرج منها.")
+        setting(pr, dimmingRow, "لما يشتغل، الصورة بتعتم شوية كل ما حد يقرب. لو قفلته، الصورة تفضل زي ما هي لحد ما الشاشة السودا تيجي.")
+        rule(pr)
+        heading(pr, "الكاميرا", "camera-heading")
+        setting(pr, lowLightRow, "لما يشتغل، لو الأوضة ضلمة والكاميرا مش شايفة حد، بيظهر تنبيه صغير إن الحماية ممكن ماتشتغلش. لو قفلته، التنبيه ده مش هيظهر.")
 
-        rule()
-        addView(heading("الشاشة والصورة").apply { tag = "screen-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        setting(dangerRow, "لما تشغلها، شاشة سودا بمثلث أحمر كبير تظهر لو حد قرب خالص. لو قفلتها، مفيش شاشة سودا خالص.")
-        setting(escapeRow, "لما يشتغل، الشاشة السودا مش بتغطي إعدادات التطبيق، وتفتحها من زرار «إعدادات» اللي تحت لو ضغطت عليه ثانيتين. لو قفلته، الشاشة بتغطي كل حاجة ومفيش طريقة تخرج منها.")
-        setting(dimmingRow, "لما يشتغل، الصورة بتعتم شوية كل ما حد يقرب. لو قفلته، الصورة تفضل زي ما هي لحد ما الشاشة السودا تيجي.")
-
-        rule()
-        addView(heading("تحذير القرب بالكلام").apply { tag = "voice-distance-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        setting(distanceSwitchRow, "لما يشتغل، التطبيق بيقول «${WarningText.DEFAULT}» لما حد يقرب. لو قفلته، مفيش كلام، لكن الصورة لسه بتعتم وبتقفل زي ما هي.")
-
-        rule()
-        addView(heading("صوت التنبيهات").apply { tag = "voice-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        addView(voiceToneRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        addView(voiceInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
-        addView(soundList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
-
-        rule()
-        addView(heading("جملة التحذير").apply { tag = "warning-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        addView(warningRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        addView(warningVoiceStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        note("دي الجملة اللي التطبيق بيقولها للطفل لما يقرب. اكتبها بكلامك، واضغط «جرّب» تسمعها قبل ما تحفظ.", top = 4)
-
-        rule()
-        addView(heading("الكاميرا").apply { tag = "camera-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        setting(lowLightRow, "لما يشتغل، لو الأوضة ضلمة والكاميرا مش شايفة حد، بيظهر تنبيه صغير إن الحماية ممكن ماتشتغلش. لو قفلته، التنبيه ده مش هيظهر.")
-
-        rule()
-        addView(heading("الفيديو").apply { tag = "video-heading" }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sectionGap })
-        setting(btnDemo, "بيشغّل الفيديو اللي جوه التطبيق، عشان تجرب من غير ما تختار حاجة.")
-        setting(btnPick, "بتختار فيديو من جهازك يتشغّل بدل التجريبي.")
-        setting(btnHide, "بتخفي كل الأزرار وتسيب الفيديو لوحده. دوس على الشاشة ترجع تاني.")
+        // ---- page 3: الصوت والفيديو
+        val me = settingsPages[2]
+        heading(me, "تحذير القرب بالكلام", "voice-distance-heading")
+        setting(me, distanceSwitchRow, "لما يشتغل، التطبيق بيقول «${WarningText.DEFAULT}» لما حد يقرب. لو قفلته، مفيش كلام، لكن الصورة لسه بتعتم وبتقفل زي ما هي.")
+        rule(me)
+        heading(me, "صوت التنبيهات", "voice-heading")
+        me.addView(voiceToneRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        me.addView(voiceInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        me.addView(soundList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        rule(me)
+        heading(me, "جملة التحذير", "warning-heading")
+        me.addView(warningRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        me.addView(warningVoiceStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        note(me, "دي الجملة اللي التطبيق بيقولها للطفل لما يقرب. اكتبها بكلامك، واضغط «جرّب» تسمعها قبل ما تحفظ.", top = 4)
+        rule(me)
+        heading(me, "الفيديو", "video-heading")
+        setting(me, btnDemo, "بيشغّل الفيديو اللي جوه التطبيق، عشان تجرب من غير ما تختار حاجة.")
+        setting(me, btnPick, "بتختار فيديو من جهازك يتشغّل بدل التجريبي.")
+        setting(me, btnHide, "بتخفي كل الأزرار وتسيب الفيديو لوحده. دوس على الشاشة ترجع تاني.")
     }
     private val panel = ScrollView(ctx).apply {
         isFillViewport = true
@@ -980,6 +1046,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
 
     init {
+        selectSettingsPage("updates", scroll = false)
         setAppSoundSettings(soundSettings)
         setDangerScreenEnabled(dangerOn)
         setDangerEscapeEnabled(escapeOn)
@@ -1028,7 +1095,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     fun onPick(cb: () -> Unit) = btnPick.setOnClickListener { cb() }
     fun onTapBackground(cb: () -> Unit) { root.setOnClickListener {
         if (warningField.hasFocus()) commitWarningText()
-        distanceField.clearFocus(); warningField.clearFocus(); hideMenu(); cb()
+        distanceField.clearFocus(); dropWarningFocus(); hideMenu(); cb()
     } }
     /** The panel is a sheet: while it is open the safe-distance bar steps aside instead of peeking out from behind. */
     fun settingsShown() = panel.visibility == View.VISIBLE
@@ -1045,34 +1112,62 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         if (panel.visibility != View.VISIBLE) onSettingsToggle()
     }
 
+    /**
+     * Shows one settings page: "updates", "protection" or "media" (voice and video). The tab strip
+     * stays on top of every page, so a remote user only ever scrolls one short list.
+     */
+    fun selectSettingsPage(key: String, scroll: Boolean = true) {
+        val index = settingsPageKeys.indexOf(key).let { if (it < 0) 0 else it }
+        settingsPage = index
+        settingsPages.forEachIndexed { i, p -> p.visibility = if (i == index) View.VISIBLE else View.GONE }
+        for (i in 0 until settingsTabs.childCount) {
+            val b = settingsTabs.getChildAt(i) as TextView
+            val sel = i == index
+            b.background = if (sel) round(TEAL, 22) else round(0x1AFFFFFF, 22, STROKE, 1)
+            b.setTextColor(if (sel) 0xFF06201C.toInt() else TEXT)
+            b.contentDescription = settingsPageTitles[i] + if (sel) "، الصفحة الحالية" else ""
+        }
+        if (scroll) panel.scrollTo(0, 0)
+    }
+    fun settingsPageShown(): String = settingsPageKeys[settingsPage]
+
     /** Scrolls the settings list so a tagged row is at the top. Used by the render tests to show a section. */
     fun scrollSettingsTo(tag: String) {
         fun go() {
             val target = panelContent.findViewWithTag<View>(tag) ?: return
-            panel.scrollTo(0, (target.top - dp(8)).coerceAtLeast(0))
+            val owner = settingsPages.firstOrNull { it.indexOfChild(target) >= 0 }
+            if (owner != null) selectSettingsPage(settingsPageKeys[settingsPages.indexOf(owner)], scroll = false)
+            var y = 0
+            var v: View? = target
+            while (v != null && v !== panelContent) { y += v.top; v = v.parent as? View }
+            panel.scrollTo(0, (y - dp(8)).coerceAtLeast(0))
         }
         go()
         panel.post { go() }
     }
     /**
-     * Render-test hook: hides the settings sections from [tag] onward, so a snapshot can show one
-     * section in full. The column is taller than the sheet, so scrolling alone cannot put a section
-     * near the bottom of the list at the top of the screen.
+     * Render-test hook: hides the rest of the page from [tag] onward, so a snapshot can show one
+     * section in full without the sections below it crowding the frame.
      */
     fun hideSettingsFrom(tag: String) {
-        val start = panelContent.indexOfChild(panelContent.findViewWithTag<View>(tag) ?: return)
+        val target = panelContent.findViewWithTag<View>(tag) ?: return
+        val page = settingsPages.firstOrNull { it.indexOfChild(target) >= 0 } ?: return
+        selectSettingsPage(settingsPageKeys[settingsPages.indexOf(page)], scroll = false)
+        val start = page.indexOfChild(target)
         if (start < 0) return
-        for (i in start until panelContent.childCount) panelContent.getChildAt(i).visibility = View.GONE
+        for (i in start until page.childCount) page.getChildAt(i).visibility = View.GONE
     }
 
     fun onSettingsToggle() {
         val open = panel.visibility != View.VISIBLE
         // Leaving the sheet is a commit, exactly like pressing done on the keyboard.
         if (!open) commitWarningText()
-        panel.visibility = if (open) View.VISIBLE else View.GONE
-        chrome.settingsOpen = open
-        applyDock()
-        if (!open) { distanceField.clearFocus(); if (warningField.hasFocus()) warningField.clearFocus(); hideKeyboard() }
+        withoutWarningCommit {
+            panel.visibility = if (open) View.VISIBLE else View.GONE
+            chrome.settingsOpen = open
+            applyDock()
+            if (!open) { distanceField.clearFocus(); warningField.clearFocus(); hideKeyboard() }
+        }
     }
 
     /** Puts a distance in the number field. Never overwrites what he is typing, unless force is set. */
@@ -1206,7 +1301,7 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         progFigures.visibility = if (downloading) View.VISIBLE else View.GONE
         if (state is UpdateProgressUi.Downloading) {
             progBar.progress = state.shown
-            progPercent.text = "${state.shown}%"
+            progPercent.text = fmtPercent(state.shown)
             progFigures.text = state.figures
         }
         progAction.text = when (state) {
@@ -1381,9 +1476,24 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         warningField.setOnEditorActionListener { _, actionId, event ->
             val done = actionId == EditorInfo.IME_ACTION_DONE ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            if (done) { commitWarningText(); warningField.clearFocus(); true } else false
+            if (done) { commitWarningText(); dropWarningFocus(); true } else false
         }
-        warningField.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) commitWarningText() }
+        warningField.setOnFocusChangeListener { _, hasFocus ->
+            // A focus loss already handled by an explicit commit must not save the same line twice.
+            if (!hasFocus && !droppingWarningFocus) commitWarningText()
+        }
+    }
+
+    private var droppingWarningFocus = false
+    private fun dropWarningFocus() {
+        if (!warningField.hasFocus()) return
+        withoutWarningCommit { warningField.clearFocus() }
+    }
+    /** Hiding the sheet or its controls may drop focus; that is not a second commit. */
+    private inline fun withoutWarningCommit(block: () -> Unit) {
+        val previous = droppingWarningFocus
+        droppingWarningFocus = true
+        try { block() } finally { droppingWarningFocus = previous }
     }
 
     /** «جرّب»: says the sentence in the field right now, before anything is saved. */
@@ -1533,10 +1643,13 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
     }
     private fun closePanels() {
         if (warningField.hasFocus()) commitWarningText()
-        panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
-        if (sheetClosable) hideSheet()
-        if (distanceField.hasFocus()) { distanceField.clearFocus(); hideKeyboard() }
-        if (warningField.hasFocus()) { warningField.clearFocus(); hideKeyboard() }
+        // Hiding the panel or clearing focus must not fire the focus listener and save the same line twice.
+        withoutWarningCommit {
+            panel.visibility = View.GONE; chrome.settingsOpen = false; hideMenu()
+            if (sheetClosable) hideSheet()
+            if (distanceField.hasFocus()) { distanceField.clearFocus(); hideKeyboard() }
+            if (warningField.hasFocus()) { warningField.clearFocus(); hideKeyboard() }
+        }
     }
     fun showControls(show: Boolean, animate: Boolean = true) {
         chrome.controlsRequested = show
@@ -1556,8 +1669,14 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
 
     fun setMode(m: Mode) {
         val on = round(TEAL, 26); val offBg = round(0x00000000, 26)
-        fun style(b: TextView, sel: Boolean) { b.background = if (sel) on else offBg; b.setTextColor(if (sel) 0xFF06201C.toInt() else TEXT) }
-        style(btnChild, m == Mode.CHILD_ONLY); style(btnAll, m == Mode.ALL)
+        // The tick and the filled pill both name the current mode, so colour is never the only clue.
+        fun style(b: TextView, base: String, sel: Boolean) {
+            b.background = if (sel) on else offBg
+            b.setTextColor(if (sel) 0xFF06201C.toInt() else TEXT)
+            b.setTextIfChanged(if (sel) "✓  $base" else base)
+            b.contentDescription = if (sel) "$base، الوضع الحالي" else base
+        }
+        style(btnChild, "للأطفال فقط", m == Mode.CHILD_ONLY); style(btnAll, "للجميع", m == Mode.ALL)
     }
 
     private var offTarget = false
@@ -1631,21 +1750,21 @@ class ScreenUi(private val ctx: Context, private val videoLayer: View) {
         }
         applyDock()
         lowLightChip.visibility = if (lowLightActive && !s.off) View.VISIBLE else View.GONE
-        offDist.setTextIfChanged(if (s.off && s.cm != null) "≈ ${s.cm} سم" else "")
+        offDist.setTextIfChanged(if (s.off && s.cm != null) "≈ ${fmt(s.cm)} سم" else "")
         (statusCard.background as GradientDrawable).setStroke(dp(2), (col and 0x00FFFFFF) or 0x99000000.toInt())
         statusText.setTextIfChanged(txt)
         if (statusText.currentTextColor != col) statusText.setTextColor(col)
         val parts = ArrayList<String>()
         if (!s.hasFace) parts.add("مفيش وجه ظاهر") else {
-            parts.add("تعتيم ${(d * 100).toInt().let { if (s.off) 100 else it }} بالمية")
+            parts.add("تعتيم ${fmtPercent((d * 100).toInt().let { if (s.off) 100 else it })}")
             s.label?.let { parts.add(it) }
         }
         detailText.setTextIfChanged(parts.joinToString("   |   "))
         gauge.contentDescription = if (s.hasFace && s.cm != null)
-            "المسافة المقدرة بين الوجه والشاشة حوالي ${s.cm} سنتيمتر"
+            "المسافة المقدرة بين الوجه والشاشة حوالي ${fmt(s.cm)} سنتيمتر"
         else "لا يوجد وجه ظاهر أمام الكاميرا لعرض تقدير المسافة"
         gauge.color = col; gauge.progress = if (s.hasFace) s.closeness else 0f
-        gauge.big = if (s.hasFace && s.cm != null) "${s.cm}" else "--"; gauge.small = if (s.hasFace && s.cm != null) "سم" else ""
+        gauge.big = if (s.hasFace && s.cm != null) fmt(s.cm) else "--"; gauge.small = if (s.hasFace && s.cm != null) "سم" else ""
         gauge.invalidate()
     }
 }

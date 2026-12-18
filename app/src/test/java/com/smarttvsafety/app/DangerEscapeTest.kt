@@ -17,7 +17,7 @@ import org.junit.Test
  */
 class DangerEscapeTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 

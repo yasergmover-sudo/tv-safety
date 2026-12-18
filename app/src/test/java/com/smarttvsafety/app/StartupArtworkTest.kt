@@ -10,7 +10,8 @@ import org.junit.Test
 class StartupArtworkTest {
     @get:Rule val paparazzi = Paparazzi(
         deviceConfig = DeviceConfig.NEXUS_5.copy(screenWidth = 1920, screenHeight = 1080,
-            orientation = ScreenOrientation.LANDSCAPE, softButtons = false),
+            orientation = ScreenOrientation.LANDSCAPE, softButtons = false,
+            layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 

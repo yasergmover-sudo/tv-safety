@@ -4,6 +4,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -18,6 +19,8 @@ class PhoneScreenshotTest {
             screenHeight = 1080,
             orientation = com.android.resources.ScreenOrientation.LANDSCAPE,
             softButtons = false,
+            layoutDirection = com.android.resources.LayoutDirection.RTL,
+            locale = "ar",
         ),
         theme = "android:Theme.Material.NoActionBar",
     )
@@ -113,12 +116,14 @@ class PhoneScreenshotTest {
     private fun layoutScrolled(s: ScreenUi, tag: String): View {
         val root = s.root
         val dm = paparazzi.context.resources.displayMetrics
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, dm.widthPixels, dm.heightPixels)
-        s.scrollSettingsTo(tag)
+        repeat(2) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+            s.scrollSettingsTo(tag)
+        }
         return root
     }
 
@@ -165,5 +170,23 @@ class PhoneScreenshotTest {
         s.onSettingsToggle()
         s.setUpdateBadge(true)
         paparazzi.snapshot(s.root)
+    }
+
+    @Test fun dangerContentDoesNotOverlapTheHoldPill() {
+        val ctx = paparazzi.context
+        val s = ScreenUi(ctx, View(ctx))
+        s.setMode(Mode.ALL)
+        s.setProximityAlertSettings(ProximityAlertSettings(enabled = true, mode = ProximityAlertMode.BOTH))
+        s.render(UiState(dim = 1f, off = true, hasFace = true, closeness = 1f, danger = true), animate = false)
+        val root = s.root
+        val dm = ctx.resources.displayMetrics
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+        val content = root.findViewWithTag<View>("danger-sub").parent as View
+        val pill = root.findViewWithTag<View>("danger-exit")
+        assertTrue("danger line ends at ${content.bottom}, hold pill starts at ${pill.top}", content.bottom < pill.top)
     }
 }

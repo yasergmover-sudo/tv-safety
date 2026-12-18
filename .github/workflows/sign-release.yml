@@ -338,8 +338,8 @@ jobs:
           - اختيار حِزمة مثبّت النظام المناسبة في نية التثبيت، مع بديل آمن عند غيابها.
           - شاشة الإعدادات بثلاث صفحات (التحديثات · الحماية · الصوت والفيديو) مع مفاتيح أوضح بحالات «شغال/مقفول».
           - أرقام عربية موحّدة في كل الشاشات، وتحسين شاشة الخطر ومؤشر تجهيز الكاميرا عند الإقلاع.
-          - سير عمل الإصدار يعمل من الوسوم فقط بعد التحقق أن الوسم على `main`، مع Gradle wrapper وتحقق SHA-256 للتبعيات.
-          English: ARM32-only release (armeabi-v7a). Hardens update URL handling, makes auto-opening the installer an explicit off-by-default choice, adds a three-page settings sheet with clearer switches, and secures the release pipeline with tag-only triggers and Gradle dependency verification.
+          - سير عمل الإصدار يعمل من الوسوم فقط بعد التحقق أن الوسم على `main`، مع Gradle wrapper موثّق ببصمة SHA-256 لتوزيع Gradle.
+          English: ARM32-only release (armeabi-v7a). Hardens update URL handling, makes auto-opening the installer an explicit off-by-default choice, adds a three-page settings sheet with clearer switches, and secures the release pipeline with tag-only triggers and a checksum-pinned Gradle wrapper.
           NOTES
           printf '\n- رقم إصدار أندرويد: %s (versionCode %s)\n- المعماريات في هذا الإصدار: %s\n- معرّف التطبيق: `com.yasser.tvdim`\n- رقم النسخة المصدرية: `%s`\n- شهادة التوقيع: نفس الشهادة التي تم التحقق منها في الإصدارات السابقة.\n' "$VERSION_NAME" "$VERSION_CODE" "$abi_list" "$SOURCE_SHA" >> signed/RELEASE-NOTES.md
           printf '\n### بصمة SHA-256 للملفات\n\n' >> signed/RELEASE-NOTES.md

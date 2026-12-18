@@ -18,7 +18,7 @@ import org.junit.Test
 /** Renders the REAL ScreenUi frame by frame, driven by the REAL ProximityController and ModeSelector (a simulation, not a device recording). */
 class DemoVideoTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 1280, screenHeight = 800, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 1280, screenHeight = 800, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 

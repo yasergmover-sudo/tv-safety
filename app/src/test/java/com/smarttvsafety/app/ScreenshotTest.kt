@@ -15,7 +15,7 @@ import java.io.File
 
 class ScreenshotTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
@@ -184,10 +184,10 @@ class ScreenshotTest {
 
     @Test fun whatsNewShowsTheCurrentReleaseAndItsRepairNotes() {
         val release = changelogRelease()
-        assertEquals("0.4.25", release.versionName)
-        assertEquals(31, release.versionCode)
-        assertTrue(release.changed.any { it.contains("عناصر التحكم") })
-        assertTrue(release.fixed.any { it.contains("استعادة حالة التشغيل") })
+        assertEquals("0.4.26", release.versionName)
+        assertEquals(32, release.versionCode)
+        assertTrue(release.changed.any { it.contains("زر القائمة") })
+        assertTrue(release.fixed.any { it.contains("HTTPS") })
         val s = plainUi()
         s.showWhatsNew(release)
         assertTrue(s.whatsNewShown())

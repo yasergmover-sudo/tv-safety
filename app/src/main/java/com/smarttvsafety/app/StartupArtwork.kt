@@ -12,6 +12,9 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -28,6 +31,18 @@ internal class StartupArtwork(context: Context) : View(context) {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
     private val star = Path()
+    /** Shown below the logo after 800 ms, so a slow start never looks like a frozen app. */
+    private val waitText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 32f
+        color = 0xFF5EEAD4.toInt()
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    }
+    private val waitLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val waitTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0x33FFFFFF }
+    private var waitLayout: StaticLayout? = null
+    private val waitTextValue = "بنجهّز الكاميرا…"
+    internal fun waitingVisible(): Boolean = ms >= WAIT_MS
+    companion object { const val WAIT_MS = 800f }
     private var timeline: ValueAnimator? = null
     private var ms = 0f
     internal fun setPreviewTime(ms: Float) { this.ms = ms; invalidate() }
@@ -88,7 +103,31 @@ internal class StartupArtwork(context: Context) : View(context) {
         paint.alpha = 255
         if (ms in 670f..2270f) drawSweep(canvas, (ms - 670f) / 1600f)
         if (ms in 2270f..3030f) drawStar(canvas, (ms - 2270f) / 760f)
+        if (ms >= WAIT_MS) drawWaiting(canvas)
         canvas.restore()
+    }
+
+    /** A quiet teal label and a thin line that fills as the start-up runs. */
+    private fun drawWaiting(c: Canvas) {
+        val shown = ease((ms - WAIT_MS) / 280f) * (1f - ease((ms - 5490f) / 380f))
+        if (shown <= 0f) return
+        val a = (shown * 255f).toInt()
+        val layout = waitLayout ?: StaticLayout.Builder
+            .obtain(waitTextValue, 0, waitTextValue.length, waitText, 700)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .build()
+            .also { waitLayout = it }
+        waitText.alpha = a
+        c.save()
+        c.translate(610f, 790f)
+        layout.draw(c)
+        c.restore()
+        val fraction = ((ms - WAIT_MS) / (5950f - WAIT_MS)).coerceIn(0f, 1f)
+        waitTrack.alpha = (a * 0.22f).toInt()
+        c.drawRoundRect(RectF(760f, 884f, 1160f, 892f), 4f, 4f, waitTrack)
+        waitLine.color = 0xFF5EEAD4.toInt()
+        waitLine.alpha = a
+        c.drawRoundRect(RectF(760f, 884f, 760f + 400f * fraction, 892f), 4f, 4f, waitLine)
     }
 
     private fun drawSweep(c: Canvas, progress: Float) {

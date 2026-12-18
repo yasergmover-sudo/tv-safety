@@ -10,7 +10,7 @@ import org.junit.Test
 /** The loading screen itself, not the system splash: the approved artwork at three moments. */
 class StartupArtworkPreviewTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
@@ -28,4 +28,11 @@ class StartupArtworkPreviewTest {
     @Test fun nameSettling() = paparazzi.snapshot(shot(400f))
     @Test fun shineSweep() = paparazzi.snapshot(shot(1500f))
     @Test fun starAtTheEnd() = paparazzi.snapshot(shot(2600f))
+    @Test fun waitingAfterEightHundredMs() {
+        val art = StartupArtwork(paparazzi.context)
+        org.junit.Assert.assertFalse(art.waitingVisible())
+        art.setPreviewTime(800f)
+        org.junit.Assert.assertTrue(art.waitingVisible())
+        paparazzi.snapshot(shot(1000f))
+    }
 }

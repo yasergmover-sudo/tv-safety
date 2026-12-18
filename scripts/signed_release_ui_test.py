@@ -218,21 +218,28 @@ def screenshot(name: str) -> pathlib.Path:
     return path
 
 
-def ui_tree() -> ET.Element:
-    raw = dev(
-        "rm -f /sdcard/window.xml; uiautomator dump /sdcard/window.xml >/dev/null 2>&1; "
-        "cat /sdcard/window.xml 2>/dev/null",
-        check=False, timeout=90,
-    ).replace("\r", "")
-    start = raw.find("<hierarchy")
-    end = raw.rfind("</hierarchy>")
-    if start == -1 or end == -1:
-        raise TestFailure(f"uiautomator returned invalid XML; excerpt={raw[:600]!r}")
-    xml = raw[start:end + len("</hierarchy>")]
-    try:
-        return ET.fromstring(xml)
-    except ET.ParseError as exc:
-        raise TestFailure(f"uiautomator returned invalid XML: {exc}; excerpt={xml[:600]}") from exc
+def ui_tree(attempts: int = 2) -> ET.Element:
+    """Dump the live hierarchy, retrying when a running animation briefly blocks idle."""
+    last_error = "uiautomator returned no hierarchy"
+    for attempt in range(attempts):
+        raw = dev(
+            "rm -f /sdcard/window.xml; uiautomator dump /sdcard/window.xml >/dev/null 2>&1; "
+            "cat /sdcard/window.xml 2>/dev/null",
+            check=False, timeout=90,
+        ).replace("\r", "")
+        start = raw.find("<hierarchy")
+        end = raw.rfind("</hierarchy>")
+        if start != -1 and end != -1:
+            xml = raw[start:end + len("</hierarchy>")]
+            try:
+                return ET.fromstring(xml)
+            except ET.ParseError as exc:
+                last_error = f"uiautomator returned invalid XML: {exc}; excerpt={xml[:600]}"
+        else:
+            last_error = f"uiautomator returned invalid XML; excerpt={raw[:600]!r}"
+        if attempt + 1 < attempts:
+            time.sleep(0.6)
+    raise TestFailure(last_error)
 
 
 def bounds(node: ET.Element) -> tuple[int, int, int, int] | None:

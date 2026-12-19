@@ -579,32 +579,84 @@ def reset_panel_to_top(max_swipes: int = 20) -> ET.Element:
     return root
 
 
-def check_settings_markers(markers: list[str]) -> list[str]:
-    """Scroll the settings panel once from top to bottom and collect every visible marker."""
-    needed = list(dict.fromkeys(markers))
-    reset_panel_to_top()
-    seen: set[str] = set()
-    last_signature: tuple[str, ...] | None = None
-    for _ in range(28):
-        root = settings_tree()
-        for node in root.iter("node"):
-            if not is_visible(node):
-                continue
-            haystack = node.get("text", "") + "\n" + node.get("content-desc", "")
-            for marker in needed:
-                if marker in haystack:
-                    seen.add(marker)
-        if len(seen) == len(needed):
-            break
-        signature = visible_signature(root)
-        if signature == last_signature:
-            break
-        last_signature = signature
-        scroll_settings(root, toward_bottom=True, in_panel=True)
-    missing = [marker for marker in needed if marker not in seen]
-    if missing:
-        raise TestFailure(f"settings panel is missing visible marker(s): {missing}; saw {sorted(seen)}")
-    return [marker for marker in needed if marker in seen]
+SETTINGS_PAGE_TITLES = {
+    "updates": "التحديثات",
+    "protection": "الحماية",
+    "media": "الصوت والفيديو",
+}
+
+
+def _page_tab_selected(root: ET.Element, title: str) -> bool:
+    return any(
+        is_visible(n) and n.get("text", "") == title
+        and n.get("content-desc", "") == title + "، الصفحة الحالية"
+        for n in root.iter("node")
+    )
+
+
+def select_settings_page(key: str) -> ET.Element:
+    """Bring the settings panel to its top and tap the live tab for one of the three pages."""
+    title = SETTINGS_PAGE_TITLES[key]
+    last_state = "page was not checked"
+    for _ in range(4):
+        root = reset_panel_to_top()
+        if _page_tab_selected(root, title):
+            return root
+        tabs = [
+            n for n in root.iter("node")
+            if n.get("text", "") == title and is_visible(n) and inside_panel(root, n)
+        ]
+        if not tabs:
+            last_state = f"tab {title!r} is not visible inside the settings panel"
+            time.sleep(0.3)
+            continue
+        x, y = node_center(tabs[0])
+        dev(f"input tap {x} {y}")
+        root, selected = wait_for_tree(lambda r: _page_tab_selected(r, title), timeout=5.0)
+        if selected:
+            return root
+        last_state = f"tab {title!r} did not report itself as the current page after the tap"
+    raise TestFailure(f"could not select settings page {key!r} ({title}): {last_state}")
+
+
+def check_settings_markers(page_markers: dict[str, list[str]]) -> list[str]:
+    """Visit each settings page, scroll it top to bottom and collect its visible markers."""
+    seen: list[str] = []
+    tab_titles = set(SETTINGS_PAGE_TITLES.values())
+    for key, markers in page_markers.items():
+        needed = list(dict.fromkeys(markers))
+        title = SETTINGS_PAGE_TITLES[key]
+        select_settings_page(key)
+        reset_panel_to_top()
+        page_seen: set[str] = set()
+        last_signature: tuple[str, ...] | None = None
+        for _ in range(28):
+            root = settings_tree()
+            for node in root.iter("node"):
+                if not is_visible(node):
+                    continue
+                # The tab strip stays above every page; its titles are not page evidence.
+                if node.get("text", "").strip() in tab_titles:
+                    continue
+                haystack = node.get("text", "") + "\n" + node.get("content-desc", "")
+                for marker in needed:
+                    if marker in haystack:
+                        page_seen.add(marker)
+            if len(page_seen) == len(needed):
+                break
+            signature = visible_signature(root)
+            if signature == last_signature:
+                break
+            last_signature = signature
+            scroll_settings(root, toward_bottom=True, in_panel=True)
+        missing = [marker for marker in needed if marker not in page_seen]
+        if missing:
+            raise TestFailure(
+                f"settings page {key!r} ({title}) is missing visible marker(s): {missing}; "
+                f"saw {sorted(page_seen)}"
+            )
+        seen.extend(marker for marker in needed if marker in page_seen)
+    return seen
 
 
 def find_node(label: str, *, allow_scroll: bool = False, toward_bottom: bool = True,
@@ -720,13 +772,19 @@ def wait_pref(name: str, expected: str, timeout: float = 8.0) -> dict[str, str]:
     raise TestFailure(f"preference {name!r} did not become {expected!r}; found {last.get(name)!r}")
 
 
-SETTINGS_MARKERS = [
-    "افحص التحديثات دلوقتي", "التحديثات الجديدة", "نزّل التحديثات لوحدها",
-    "إنذار القرب", "تشغيل إنذار القرب", "اختبار صوت الإنذار",
-    "شاشة بس", "صوت بس", "الاتنين",
-    "مسافة التحذير", "الشاشة والصورة", "تحذير القرب بالكلام", "صوت التنبيهات",
-    "جملة التحذير", "الكاميرا", "الفيديو",
-] + [label for _, _, label in GROUPS]
+SETTINGS_MARKERS = {
+    "updates": [
+        "افحص التحديثات دلوقتي", "التحديثات الجديدة", "نزّل التحديثات لوحدها",
+    ],
+    "protection": [
+        "إنذار القرب", "تشغيل إنذار القرب", "اختبار صوت الإنذار",
+        "شاشة بس", "صوت بس", "الاتنين",
+        "مسافة التحذير", "الشاشة والصورة", "الكاميرا",
+    ],
+    "media": [
+        "تحذير القرب بالكلام", "صوت التنبيهات", "جملة التحذير", "الفيديو",
+    ] + [label for _, _, label in GROUPS],
+}
 
 
 def click_switch(label: str, expected: bool, *, pref: str, value: str | None = None,
@@ -1075,10 +1133,11 @@ def run_ui_phase() -> None:
     settings_path = screenshot(f"settings-candidate-{CANDIDATE_VERSION}.png")
     markers_seen = check_settings_markers(SETTINGS_MARKERS)
     note("settings screen", True,
-         f"live UI hierarchy exposed all {len(markers_seen)} settings markers from top to bottom; "
-         f"captured {settings_path.name}")
+         f"live UI hierarchy exposed all {len(markers_seen)} settings markers across the updates, "
+         f"protection and voice/video pages; captured {settings_path.name}")
 
     # Stage 2: the proximity master switch starts on after a clean install; turn it off and on.
+    select_settings_page("protection")
     reset_panel_to_top()
     baseline_raw = read_preferences()
     if baseline_raw.get("proximity_alert_enabled", "true") != "true":
@@ -1114,6 +1173,7 @@ def run_ui_phase() -> None:
             raise TestFailure("app process disappeared before audio test")
         adb("logcat", "-c", check=False)
         keep_panel_alive()
+        select_settings_page("protection")
         focus_before, flinger_before = audio_snapshot(f"before{suffix}")
         base_focus = focus_entries(focus_before, PACKAGE, uid)
         base_tracks = len(active_audio_tracks(flinger_before, pid))
@@ -1232,7 +1292,7 @@ def run_ui_phase() -> None:
     # Stage 5: the four sound-group switches under «صوت التنبيهات». Each starts on, turns off
     # and back on, and each toggle must leave the other three preferences untouched.
     ensure_panel_open()
-    reset_panel_to_top()
+    select_settings_page("media")
     baseline_raw = read_preferences()
     for enum_name, key_suffix, label in GROUPS:
         pref = f"sound_group_{key_suffix}"
@@ -1281,7 +1341,7 @@ def run_ui_phase() -> None:
         raise TestFailure("proximity master/mode did not survive background/foreground")
     ui_notes.clear()
     ensure_panel_open()
-    reset_panel_to_top()
+    select_settings_page("media")
     for _, _, label in GROUPS:
         switch, _ = switch_for_label(label, in_panel=True, toward_bottom=True)
         if switch.get("checked", "false").lower() != "true":

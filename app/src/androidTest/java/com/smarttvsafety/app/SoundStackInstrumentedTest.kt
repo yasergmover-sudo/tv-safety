@@ -49,7 +49,7 @@ class SoundStackInstrumentedTest {
         val ducks = ArrayList<Boolean>()
         val p = player { ducks.add(it) }
         assertFalse("a fresh player is idle", p.isBusy)
-        assertTrue("the clip was accepted", p.play(VoiceWarnings.Clip.PRAISE, 0))
+        assertTrue("the fallback clip was accepted", p.playProximityAlert(preview = true))
         assertTrue("and it is playing", p.isBusy)
         p.stop()
         assertFalse("stopping frees the voice at once", p.isBusy)
@@ -92,10 +92,10 @@ class SoundStackInstrumentedTest {
                 val p = field(activity, "player") as WarningPlayer?
                 assertNotNull("the player is wired to the running activity", p)
                 val player = p!!
-                assertTrue("the praise clip is accepted by the real SoundPool",
-                    player.play(VoiceWarnings.Clip.PRAISE, 0))
+                assertTrue("the fallback clip is accepted by the real SoundPool",
+                    player.playProximityAlert(preview = true))
                 assertTrue("the clip is actually playing before HOME", player.isBusy)
-                assertFalse("a praise clip is not the proximity alert", player.isProximityPlaying)
+                assertFalse("a preview clip is not the proximity alert", player.isProximityPlaying)
             }
             // Exercise the actual Android HOME/background path instead of synthesizing lifecycle
             // states with ActivityScenario.moveToState(CREATED), which leaves API 26 activities

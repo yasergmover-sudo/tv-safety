@@ -17,12 +17,12 @@ import org.junit.Test
  */
 class DangerEscapeTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
         }

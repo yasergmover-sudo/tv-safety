@@ -24,12 +24,12 @@ import org.junit.Test
  */
 class ControlsTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
         }
@@ -93,8 +93,11 @@ class ControlsTest {
         s.onMenuToggle()
         tap(byText(s.root, "للأطفال فقط"))
         s.onMenuToggle()
-        tap(byText(s.root, "للجميع"))
+        tap(byText(s.root, "✓  للجميع"))
         assertEquals(listOf(Mode.CHILD_ONLY, Mode.ALL), picked)
+        // The current mode carries a tick, not only a filled colour.
+        s.onMenuToggle()
+        assertTrue(all(s.root).any { it is TextView && it.text.toString() == "✓  للجميع" })
     }
 
     // ---- updates
@@ -221,6 +224,30 @@ class ControlsTest {
         s.onDistanceAlertToggle { states.add(it) }
         (byTag(s.root, "distance-alert-switch") as Switch).isChecked = false
         assertEquals(listOf(false), states)
+    }
+
+    @Test fun theStateWordWearsTheFillAndOutlineOfItsOwnState() {
+        val s = ui()
+        val row = byTag(s.root, "distance-alert-row") as ViewGroup
+        val chip = row.findViewWithTag<TextView>("switch-state") ?: error("the row has no state word")
+        val title = row.getChildAt(1) as TextView
+        assertEquals("تحذير القرب بالكلام", title.text.toString())
+
+        // On: teal fill and outline, the word «شغال».
+        assertEquals("شغال", chip.text.toString())
+        assertEquals(0x265EEAD4, (chip.background as GradientDrawable).color!!.defaultColor)
+
+        // Off: the word says «مقفول» and the chip drops the teal for the neutral fill and outline;
+        // the row title is still the row title, not overwritten by the state word.
+        s.setDistanceAlertEnabled(false)
+        assertEquals("مقفول", chip.text.toString())
+        assertEquals(0x1AFFFFFF, (chip.background as GradientDrawable).color!!.defaultColor)
+        assertEquals("تحذير القرب بالكلام", title.text.toString())
+        assertEquals("شغال/مقفول painted the title instead of the state word", title, (byTag(s.root, "distance-alert-row") as ViewGroup).getChildAt(1))
+
+        s.setDistanceAlertEnabled(true)
+        assertEquals("شغال", chip.text.toString())
+        assertEquals(0x265EEAD4, (chip.background as GradientDrawable).color!!.defaultColor)
     }
 
     // ---- screen and picture

@@ -28,7 +28,7 @@ sealed interface UpdateProgressUi {
     ) : UpdateProgressUi {
         /** Bytes actually written, so a value from the download loop can never paint past the bar. */
         val shown: Int get() = TransferFormat.percent(bytes, total)
-        /** «12.4 ميجا من 57.3 ميجا · 1.2 ميجا/ث» */
+        /** «١٢٫٤ ميجا من ٥٧٫٣ ميجا · ١٫٢ ميجا/ث» */
         val figures: String get() = TransferFormat.downloadedOfTotal(bytes, total) + " · " + TransferFormat.speed(bytesPerSecond)
         override val title get() = "بنزّل التحديث"
         override val detail get() = if (waitingForNetwork) {
@@ -40,7 +40,8 @@ sealed interface UpdateProgressUi {
 
     data class Ready(override val version: String) : UpdateProgressUi {
         override val title get() = "التحديث تم بنجاح"
-        override val detail get() = "النسخة $version جاهزة. اضغط عشان تفتحها وتثبتها."
+        // The version is already on the line above; the detail only says what to do next.
+        override val detail get() = "جاهزة. اضغط عشان تفتحها وتثبتها."
     }
 
     data class Failed(override val version: String, val failure: DownloadFailure) : UpdateProgressUi {

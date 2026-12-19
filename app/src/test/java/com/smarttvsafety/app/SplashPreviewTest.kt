@@ -11,7 +11,7 @@ import org.junit.Test
 /** Approximation of the system splash: icon centred on the splash background colour. The real splash is drawn by Android. */
 class SplashPreviewTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
     @Test fun splash() {

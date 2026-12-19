@@ -11,10 +11,10 @@ class DownloadTransferTest {
     private val megabyte = 1024L * 1024L
 
     @Test fun theScreenShowsMegabytesOutOfTheTotalAndTheSpeed() {
-        assertEquals("12.5 ميجا", TransferFormat.megabytes(13_107_200L))
-        assertEquals("12.5 ميجا من 57.2 ميجا", TransferFormat.downloadedOfTotal(13_107_200L, 60_000_000L))
-        assertEquals("1.5 ميجا/ث", TransferFormat.speed(1_572_864L))
-        assertEquals("450 كيلو/ث", TransferFormat.speed(460_800L))
+        assertEquals("١٢٫٥ ميجا", TransferFormat.megabytes(13_107_200L))
+        assertEquals("١٢٫٥ ميجا من ٥٧٫٢ ميجا", TransferFormat.downloadedOfTotal(13_107_200L, 60_000_000L))
+        assertEquals("١٫٥ ميجا/ث", TransferFormat.speed(1_572_864L))
+        assertEquals("٤٥٠ كيلو/ث", TransferFormat.speed(460_800L))
         assertEquals("—", TransferFormat.speed(0L))
     }
 

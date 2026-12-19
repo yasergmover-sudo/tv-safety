@@ -116,7 +116,7 @@ class ProximityController(
         /** Whole centimetres only: the camera cannot resolve anything finer, so the field never pretends to. */
         fun quantizeDistance(v: Float) = clampDistance(v.roundToInt().toFloat())
 
-        fun formatDistance(v: Float) = quantizeDistance(v).roundToInt().toString()
+        fun formatDistance(v: Float) = fmt(quantizeDistance(v).roundToInt())
 
         /** Slider stop (0..45) to centimetres: 15 cm to 60 cm, one centimetre a stop. */
         fun distanceFromProgress(p: Int) = clampDistance(DIST_MIN + p.coerceIn(0, (DIST_MAX - DIST_MIN).toInt()))
@@ -147,6 +147,6 @@ class ProximityController(
         }
 
         /** "≈ 15 سم" for the settings note. */
-        fun formatDistanceLabel(cm: Float) = String.format(Locale.US, "%d", quantizeDistance(cm).roundToInt())
+        fun formatDistanceLabel(cm: Float) = fmt(quantizeDistance(cm).roundToInt())
     }
 }

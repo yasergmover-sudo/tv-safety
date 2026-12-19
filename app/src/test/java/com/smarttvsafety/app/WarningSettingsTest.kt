@@ -2,6 +2,7 @@ package com.smarttvsafety.app
 
 import android.provider.Settings
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
@@ -21,13 +22,13 @@ import org.junit.Test
  */
 class WarningSettingsTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
     /** The same placeholder video the other render tests use, so the artwork behind the panel is there. */
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -41,7 +42,7 @@ class WarningSettingsTest {
         val s = ui()
         s.onSettingsToggle()
         val field = s.root.findViewWithTag<TextView>("warning-text-field")
-        assertEquals("من فضلك ابتعد عن الشاشة", field.text.toString())
+        assertEquals("من فضلك ابتعد عن شاشه", field.text.toString())
         assertEquals(WarningText.DEFAULT, s.warningText())
     }
 
@@ -68,6 +69,87 @@ class WarningSettingsTest {
         field.setText("اقعد بعيد")
         field.onEditorAction(EditorInfo.IME_ACTION_DONE)
         assertEquals(listOf("اقعد بعيد"), committed)
+    }
+
+    @Test fun closingTheSettingsSheetCommitsTheTypedSentence() {
+        val s = ui()
+        s.onSettingsToggle()
+        val committed = mutableListOf<String>()
+        s.onWarningTextCommitted { committed.add(it) }
+        s.warningField.setText("اقعد بعيد عن الشاشة")
+        // The sheet is still open, nothing saved yet.
+        assertTrue(committed.isEmpty())
+        s.onSettingsToggle()
+        assertFalse(s.settingsShown())
+        assertEquals(listOf("اقعد بعيد عن الشاشة"), committed)
+    }
+
+    @Test fun hidingTheControlsCommitsTheSentence() {
+        val s = ui()
+        s.onSettingsToggle()
+        val committed = mutableListOf<String>()
+        s.onWarningTextCommitted { committed.add(it) }
+        s.warningField.requestFocus()
+        s.warningField.setText("ابعد يا بطل")
+        s.showControls(false)
+        assertFalse(s.settingsShown())
+        assertEquals("hiding the controls saves the line exactly once", listOf("ابعد يا بطل"), committed)
+    }
+
+    @Test fun tappingTheBackgroundCommitsTheSentence() {
+        val s = ui()
+        s.onSettingsToggle()
+        val committed = mutableListOf<String>()
+        s.onWarningTextCommitted { committed.add(it) }
+        s.warningField.requestFocus()
+        s.warningField.setText("اقعد بعيد")
+        var tapped = false
+        s.onTapBackground { tapped = true }
+        assertTrue(s.root.performClick())
+        assertTrue(tapped)
+        assertEquals(listOf("اقعد بعيد"), committed)
+    }
+
+    @Test fun theSettingsSheetHasThreePagesWithWorkingTabsAndHelpButtons() {
+        val s = ui()
+        s.onSettingsToggle()
+        assertEquals("updates", s.settingsPageShown())
+        val tabs = listOf("updates", "protection", "media")
+        val titles = listOf("التحديثات", "الحماية", "الصوت والفيديو")
+        tabs.forEachIndexed { i, key ->
+            val tab = s.root.findViewWithTag<TextView>("settings-tab-$key")
+            assertEquals(titles[i], tab.text.toString())
+            assertTrue("tab $key must be reachable by remote", tab.isFocusable)
+            assertTrue(tab.minHeight >= 48 * s.root.resources.displayMetrics.density)
+        }
+        // Only the selected page is drawn, and the tab says so to a screen reader.
+        assertEquals(View.VISIBLE, s.root.findViewWithTag<View>("settings-page-updates").visibility)
+        assertEquals(View.GONE, s.root.findViewWithTag<View>("settings-page-protection").visibility)
+        assertTrue(s.root.findViewWithTag<TextView>("settings-tab-updates").contentDescription.contains("الصفحة الحالية"))
+        assertFalse(s.root.findViewWithTag<TextView>("settings-tab-protection").contentDescription.contains("الصفحة الحالية"))
+
+        s.root.findViewWithTag<View>("settings-tab-protection").performClick()
+        assertEquals("protection", s.settingsPageShown())
+        assertEquals(View.VISIBLE, s.root.findViewWithTag<View>("settings-page-protection").visibility)
+        assertEquals(View.GONE, s.root.findViewWithTag<View>("settings-page-updates").visibility)
+
+        s.root.findViewWithTag<View>("settings-tab-media").performClick()
+        assertEquals("media", s.settingsPageShown())
+        assertEquals(View.VISIBLE, s.root.findViewWithTag<View>("settings-page-media").visibility)
+
+        // Long explanations stay folded behind «؟» and open as two tidy lines on demand.
+        val media = s.root.findViewWithTag<android.view.ViewGroup>("settings-page-media")
+        val help = (0 until media.childCount).map { media.getChildAt(it) }.first { it.tag == "setting-help" } as TextView
+        val note = (0 until media.childCount).map { media.getChildAt(it) }.first { it.tag == "setting-note" } as TextView
+        assertEquals("؟", help.text.toString())
+        assertEquals(View.GONE, note.visibility)
+        assertEquals(2, note.maxLines)
+        assertEquals(TextUtils.TruncateAt.END, note.ellipsize)
+        help.performClick()
+        assertEquals(View.VISIBLE, note.visibility)
+        assertTrue(help.contentDescription.contains("اقفل الشرح"))
+        help.performClick()
+        assertEquals(View.GONE, note.visibility)
     }
 
     @Test fun aDeviceWithoutAnArabicVoiceSaysSoPlainlyAndPointsAtTheRecording() {
@@ -132,7 +214,8 @@ class WarningSettingsTest {
         s.setDangerScreenEnabled(true)
         s.render(UiState(), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
+        paparazzi.snapshot(layoutScrolled(s, "warning-heading"))
+        assertEquals("media", s.settingsPageShown())
     }
 
     @Test fun warningTextSettingsWithoutAnArabicVoice() {
@@ -143,7 +226,25 @@ class WarningSettingsTest {
         s.setSpeechVoice(SpeechVoice.NO_ARABIC)
         s.render(UiState(), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
+        paparazzi.snapshot(layoutScrolled(s, "warning-heading"))
+        assertEquals("media", s.settingsPageShown())
+    }
+
+    /** Paparazzi lays out during the snapshot, so the list is laid out here first and then scrolled. */
+    private fun layoutScrolled(s: ScreenUi, tag: String): View {
+        val root = s.root
+        val dm = paparazzi.context.resources.displayMetrics
+        // The first pass selects the page that owns the tag; a page that was hidden has no measured
+        // positions yet, so lay out again before scrolling to the real offset inside it.
+        repeat(2) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+            s.scrollSettingsTo(tag)
+        }
+        return root
     }
 
     @Test fun theNewRowDoesNotVibrate() {

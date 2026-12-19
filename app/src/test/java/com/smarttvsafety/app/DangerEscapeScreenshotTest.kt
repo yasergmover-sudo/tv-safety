@@ -13,12 +13,12 @@ import org.junit.Test
  */
 class DangerEscapeScreenshotTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -81,6 +81,8 @@ class DangerEscapeScreenshotTest {
         val s = ui()
         s.render(UiState(0f, false, 15, true, null, 0.2f), animate = false)
         s.onSettingsToggle()
+        // Show the screen and picture section on its own; the camera rows below belong to their own render.
+        s.hideSettingsFrom("camera-heading")
         paparazzi.snapshot(layoutScrolled(s, "screen-heading"))
     }
 
@@ -95,12 +97,9 @@ class DangerEscapeScreenshotTest {
         val s = ui()
         s.render(UiState(0f, false, 15, true, null, 0.2f), animate = false)
         s.onSettingsToggle()
-        // The column is taller than the sheet, so the sections near its end can never be scrolled to the
-        // top: scrolling to this one used to clamp at the last pixel and capture the camera and video
-        // sections instead, byte for byte the same picture as settingsCameraAndVideo. Hiding what comes
-        // after it lets the render show this section and the line under it.
-        s.hideSettingsFrom("camera-heading")
-        paparazzi.snapshot(layoutScrolled(s, "voice-heading"))
+        // Show the warning-sentence section without the video rows below crowding it out.
+        s.hideSettingsFrom("video-heading")
+        paparazzi.snapshot(layoutScrolled(s, "warning-heading"))
     }
 
     @Test fun settingsCameraAndVideo() {
@@ -114,12 +113,16 @@ class DangerEscapeScreenshotTest {
     private fun layoutScrolled(s: ScreenUi, tag: String): View {
         val root = s.root
         val dm = paparazzi.context.resources.displayMetrics
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, dm.widthPixels, dm.heightPixels)
-        s.scrollSettingsTo(tag)
+        // The first pass selects the page that owns the tag. A page that was hidden has no measured
+        // positions yet, so lay out again before scrolling to the real offset inside that page.
+        repeat(2) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+            s.scrollSettingsTo(tag)
+        }
         return root
     }
 }

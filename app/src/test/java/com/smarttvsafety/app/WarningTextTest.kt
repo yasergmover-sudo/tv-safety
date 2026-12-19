@@ -9,10 +9,20 @@ import org.junit.Test
 class WarningTextTest {
 
     @Test fun theDefaultLineIsTheOneHeAskedFor() {
-        assertEquals("من فضلك ابتعد عن الشاشة", WarningText.DEFAULT)
+        assertEquals("من فضلك ابتعد عن شاشه", WarningText.DEFAULT)
+        assertEquals("من فضلك ابتعد عن شاشه", WarningText.sanitize("من فضلك ابتعد عن شاشه"))
         assertEquals(WarningText.DEFAULT, WarningText.sanitize(null))
         assertEquals(WarningText.DEFAULT, WarningText.sanitize(""))
         assertEquals(WarningText.DEFAULT, WarningText.sanitize("   \n\t "))
+    }
+
+    @Test fun theOldDefaultMigratesWhileCustomTextIsKept() {
+        // A device that saved the old default untouched reads as the new default.
+        assertEquals("من فضلك ابتعد عن شاشه", WarningText.sanitize("من فضلك ابتعد عن الشاشة"))
+        assertEquals("من فضلك ابتعد عن شاشه", WarningText.sanitize("  من فضلك ابتعد عن الشاشة  "))
+        // His own edited sentence is never replaced, even if it is close to the default.
+        assertEquals("ابعد عن الشاشة", WarningText.sanitize("ابعد عن الشاشة"))
+        assertEquals("من فضلك ابتعد عن الشاشه", WarningText.sanitize("من فضلك ابتعد عن الشاشه"))
     }
 
     @Test fun hisOwnSentenceIsKeptAsHeWroteIt() {

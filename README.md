@@ -8,7 +8,7 @@ A free, open-source Android app that turns a tablet into a TV that watches the d
 full screen, and when someone sits too close the screen dims in steps and finally switches off. It can also
 warn in a Android Arabic text-to-speech with recorded fallback, then show a black danger screen if the child moves closer.
 
-**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.25 ·
+**[Download the latest APK](https://github.com/yasergmover-sudo/tv-safety/releases/latest)** · version 0.4.26 ·
 Android 8.0+ · front camera · landscape tablet or phone
 
 > **Experimental.** Device compatibility and behavior can vary. Distance and age are estimates, and the app is not a safety guarantee.
@@ -132,9 +132,12 @@ Renders of the real UI code with a placeholder video and example numbers, not de
 ## Install
 
 Download the APK for your device from the [latest release](https://github.com/yasergmover-sudo/tv-safety/releases/latest):
-`arm64`, `arm32`, `x86_64`, or `universal` if you are unsure. Android will ask once to allow installs from
-this app. Every build is signed with the same key, so new versions install over old ones — and the app's own
-updater checks the signer before it offers an update, so it can never hand you one that would need an uninstall.
+0.4.26 ships **ARM32 only** — `SmartTVSafety-0.4.26-arm32.apk` (`armeabi-v7a`, including the Samsung Galaxy Tab A
+SM-T585). ARM64, x86_64 and universal builds are switched off for this release; their code and the release
+workflow mappings are kept in the repository so they can be restored in a later version. Android will ask once
+to allow installs from this app. Every build is signed with the same key, so new versions install over old
+ones — and the app's own updater checks the signer before it offers an update, so it can never hand you one
+that would need an uninstall.
 
 ## Privacy
 
@@ -174,4 +177,4 @@ Face detection: Google ML Kit (bundled model). Age model: dima806/fairface_age_i
 via onnx-community ONNX conversion, trained on FairFace (CC BY 4.0). Runtime: ONNX Runtime (MIT). See
 [app/src/main/assets/NOTICE.txt](app/src/main/assets/NOTICE.txt).
 
-Design notes: [DESIGN.md](DESIGN.md) · changes: [CHANGELOG.md](CHANGELOG.md) · licence: [LICENSE](LICENSE).
+Design notes: [DESIGN.md](DESIGN.md) · changes: [CHANGELOG.md](CHANGELOG.md) · next scope: [docs/ROADMAP-0.4.27.md](docs/ROADMAP-0.4.27.md) · licence: [LICENSE](LICENSE).

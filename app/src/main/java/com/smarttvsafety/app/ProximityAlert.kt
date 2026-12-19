@@ -122,6 +122,41 @@ data class AppSoundSettings(
 }
 
 /**
+ * The single spoken proximity warning: his one sentence, started at 70% of the distance he set and
+ * stopped when the child steps back. The staged lines (calm/strong/screen-off/praise) are not part
+ * of the proximity path; only this sentence is ever said.
+ */
+object ProximityWarning {
+    const val THRESHOLD = 0.70f
+    /** The one bundled recording used only when the device has no Arabic voice. */
+    const val FALLBACK_CLIP = "w_proximity"
+    const val FALLBACK_LEN_MS = 3503L
+    val FALLBACK_CLIPS: List<String> = listOf(FALLBACK_CLIP)
+
+    fun isActive(closeness: Float, voiceEnabled: Boolean): Boolean =
+        voiceEnabled && closeness >= THRESHOLD
+
+    fun lineFor(warningText: String): String = WarningText.sanitize(warningText)
+}
+
+/**
+ * The one gate the proximity line goes through: the cadence repeats [WarningText.DEFAULT] or the
+ * line he typed, and only while the child is within the warning distance. No second line exists.
+ */
+class ProximityVoice(private val cadence: AlertCadence = AlertCadence()) {
+    fun lineFor(active: Boolean, nowMs: Long, voiceBusy: Boolean, warningText: String): String? {
+        if (!active) {
+            cadence.reset()
+            return null
+        }
+        if (!cadence.shouldPlay(active = true, nowMs = nowMs, playerBusy = voiceBusy)) return null
+        return ProximityWarning.lineFor(warningText)
+    }
+
+    fun reset() = cadence.reset()
+}
+
+/**
  * Repeats an active voice alert with a quiet pause between clips. The caller supplies the single
  * proximity-active state, so this class never invents a second trigger or threshold.
  */

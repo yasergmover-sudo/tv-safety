@@ -6,8 +6,8 @@ android {
         applicationId 'com.yasser.tvdim'
         minSdk 26
         targetSdk 34
-        versionCode 31
-        versionName '0.4.25'
+        versionCode 32
+        versionName '0.4.26'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         def requestedAbi = project.findProperty('targetAbi')
         if (requestedAbi != null && !(requestedAbi in ['armeabi-v7a', 'arm64-v8a', 'x86_64'])) {
@@ -17,6 +17,10 @@ android {
             if (requestedAbi != null) {
                 abiFilters requestedAbi
             } else {
+                // Default debug/CI builds keep all ABIs so the emulator checks and the PR candidate
+                // UI test can run on x86_64 alongside ARM. Published 0.4.26 release assets stay
+                // ARM32-only: sign-release.yml builds each RELEASE_ABIS entry explicitly with
+                // -PtargetAbi=<abi> (currently arm32) rather than relying on the default filter.
                 abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
             }
         }

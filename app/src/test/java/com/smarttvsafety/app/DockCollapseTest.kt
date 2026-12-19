@@ -11,12 +11,12 @@ import org.junit.Test
 /** The safe-distance bar folds behind a small arrow: it hides, stays hidden, and detection keeps running. */
 class DockCollapseTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
     private fun ui(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
         }
@@ -52,7 +52,7 @@ class DockCollapseTest {
     @Test fun dimmingRestoresTheDockEvenIfCollapsed() {
         val s = ui()
         s.setDockCollapsed(true, animate = false)
-        s.render(UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f), animate = false)
+        s.render(UiState(0.46f, false, 29, true, "طفل ٨٧٪", 0.8f), animate = false)
         assertEquals(0.46f, s.dimAlpha(), 0.001f)
         assertTrue(s.dockBarVisible())
         assertFalse(s.dockHandleVisible())

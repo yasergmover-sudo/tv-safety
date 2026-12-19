@@ -104,7 +104,7 @@ class UpdateDownloadService : Service() {
     }
 
     private fun notifyProgress(version: String, percent: Int) =
-        notifyText(version, "بنزّل التحديث… $percent%", percent, ongoing = true)
+        notifyText(version, "بنزّل التحديث… ${fmtPercent(percent)}", percent, ongoing = true)
 
     private fun notifyText(version: String, text: String, percent: Int, ongoing: Boolean) {
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
@@ -159,8 +159,9 @@ class UpdateDownloadService : Service() {
             val url = i.getStringExtra("apkUrl") ?: return null
             val size = i.getLongExtra("size", 0L)
             val sha = i.getStringExtra("sha256") ?: return null
-            if (!url.startsWith("https://") || size <= 0L || sha.isEmpty()) return null
-            return UpdateInfo(version, "", url, size, sha, i.getIntExtra("versionCode", 0).takeIf { it > 0 }, i.getStringExtra("signerUrl"))
+            val signerUrl = i.getStringExtra("signerUrl")?.takeIf(UpdateLogic::isAllowedReleaseUrl)
+            if (!UpdateLogic.isAllowedReleaseUrl(url) || size <= 0L || sha.isEmpty()) return null
+            return UpdateInfo(version, "", url, size, sha, i.getIntExtra("versionCode", 0).takeIf { it > 0 }, signerUrl)
         }
 
         fun record(ctx: Context): DownloadRecord? =

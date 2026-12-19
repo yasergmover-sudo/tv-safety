@@ -46,15 +46,15 @@ class DistanceControlTest {
     }
 
     @Test fun theFieldShowsWholeCentimetres() {
-        assertEquals("15", ProximityController.formatDistance(15f))
-        assertEquals("15", ProximityController.formatDistance(15.4f))
-        assertEquals("60", ProximityController.formatDistance(90f))
-        assertEquals("15", ProximityController.formatDistance(2f))
+        assertEquals("١٥", ProximityController.formatDistance(15f))
+        assertEquals("١٥", ProximityController.formatDistance(15.4f))
+        assertEquals("٦٠", ProximityController.formatDistance(90f))
+        assertEquals("١٥", ProximityController.formatDistance(2f))
     }
 
     @Test fun theDefaultIsFifteenCentimetres() {
         assertEquals(15f, ProximityController.DEFAULT_DISTANCE_CM, 0f)
-        assertEquals("15", ProximityController.formatDistance(ProximityController.DEFAULT_DISTANCE_CM))
+        assertEquals("١٥", ProximityController.formatDistance(ProximityController.DEFAULT_DISTANCE_CM))
         val c = ProximityController()
         assertEquals(15f, c.distanceCm, 0f)
         assertEquals(0, ProximityController.progressFromDistance(c.distanceCm))

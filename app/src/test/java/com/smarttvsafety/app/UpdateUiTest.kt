@@ -16,11 +16,11 @@ import java.io.File
 /** The update row's dot, the changelog screen and the download screen, without a device. */
 class UpdateUiTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
-    private fun ui() = ScreenUi(paparazzi.context, View(paparazzi.context))
+    private fun ui() = ScreenUi(paparazzi.context.withRtlSupport(), View(paparazzi.context.withRtlSupport()))
 
     private fun release(code: Int = 23): ChangelogRelease {
         val file = listOf(File("src/main/assets/changelog.json"), File("app/src/main/assets/changelog.json"))
@@ -94,7 +94,7 @@ class UpdateUiTest {
         val percent = s.root.findViewWithTag<TextView>("update-progress-percent")
         val action = s.root.findViewWithTag<View>("update-progress-action")
         assertEquals(0, bar.progress)
-        assertEquals("0%", percent.text.toString())
+        assertEquals("٠٪", percent.text.toString())
 
         // Every step the download reports is painted, including the last one.
         val total = 100L * 1024 * 1024
@@ -102,7 +102,7 @@ class UpdateUiTest {
             val bytes = total * p / 100
             s.showUpdateProgress(UpdateProgressUi.Downloading("0.4.17", bytes, total, 1_500_000L))
             assertEquals(p, bar.progress)
-            assertEquals("$p%", percent.text.toString())
+            assertEquals(fmtPercent(p), percent.text.toString())
         }
         // Real figures, so he can see the transfer moving.
         val figures = s.root.findViewWithTag<TextView>("update-progress-figures").text.toString()
@@ -126,7 +126,7 @@ class UpdateUiTest {
         val s = ui()
         s.showUpdateProgress(UpdateProgressUi.Downloading("0.4.17", 200L, 100L, 0L))
         assertEquals(100, s.updateProgressPercent())
-        assertEquals("100%", s.root.findViewWithTag<TextView>("update-progress-percent").text.toString())
+        assertEquals("١٠٠٪", s.root.findViewWithTag<TextView>("update-progress-percent").text.toString())
         s.showUpdateProgress(UpdateProgressUi.Downloading("0.4.17", -5L, 100L, 0L))
         assertEquals(0, s.updateProgressPercent())
     }

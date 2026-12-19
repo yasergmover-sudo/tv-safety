@@ -29,38 +29,8 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
 
     var style: VoiceStyle = VoiceStyle.FUNNY
 
-    /** One stage of one style: the clips, and each clip's length in ms (keep in step with the files). */
-    private class Pool(val ids: IntArray, val lenMs: LongArray)
-
-    /** The playful set he recorded. */
-    private val funny: Map<VoiceWarnings.Clip, Pool> = mapOf(
-        VoiceWarnings.Clip.CALM to Pool(
-            intArrayOf(R.raw.w_f1_a, R.raw.w_f1_b, R.raw.w_f1_c, R.raw.w_f1_d, R.raw.w_f1_e),
-            longArrayOf(4000L, 3579L, 3163L, 3181L, 3552L)),
-        VoiceWarnings.Clip.STRONG to Pool(
-            intArrayOf(R.raw.w_f2_a, R.raw.w_f2_b, R.raw.w_f2_c, R.raw.w_f2_d, R.raw.w_f2_e),
-            longArrayOf(1525L, 2848L, 3056L, 2141L, 1717L)),
-        VoiceWarnings.Clip.OFF to Pool(
-            intArrayOf(R.raw.w_f3_a, R.raw.w_f3_b, R.raw.w_f3_c, R.raw.w_f3_d, R.raw.w_f3_e),
-            longArrayOf(2145L, 2553L, 1732L, 2394L, 2894L)),
-        VoiceWarnings.Clip.PRAISE to Pool(intArrayOf(R.raw.w_pr), longArrayOf(1754L)),
-    )
-
-    /** The serious set. The praise line is shared: it works in either voice. */
-    private val serious: Map<VoiceWarnings.Clip, Pool> = mapOf(
-        VoiceWarnings.Clip.CALM to Pool(
-            intArrayOf(R.raw.w_s1_a, R.raw.w_s1_b, R.raw.w_s1_c, R.raw.w_s1_d, R.raw.w_s1_e),
-            longArrayOf(2253L, 1383L, 1380L, 1934L, 1990L)),
-        VoiceWarnings.Clip.STRONG to Pool(
-            intArrayOf(R.raw.w_s2_a, R.raw.w_s2_b, R.raw.w_s2_c, R.raw.w_s2_d, R.raw.w_s2_e),
-            longArrayOf(1130L, 1351L, 2680L, 2362L, 2826L)),
-        VoiceWarnings.Clip.OFF to Pool(
-            intArrayOf(R.raw.w_s3_a, R.raw.w_s3_b, R.raw.w_s3_c, R.raw.w_s3_d, R.raw.w_s3_e),
-            longArrayOf(2099L, 2039L, 2525L, 1932L, 2158L)),
-        VoiceWarnings.Clip.PRAISE to Pool(intArrayOf(R.raw.w_pr), longArrayOf(1754L)),
-    )
-
-    private fun pools(s: VoiceStyle) = if (s == VoiceStyle.SERIOUS) serious else funny
+    /** The one recorded fallback line: the same sentence as the default, for a device with no Arabic voice. */
+    private val proximityFallback = R.raw.w_proximity
 
     /** Resource id -> SoundPool sound id, loaded lazily on first use. */
     private val loaded = HashMap<Int, Int>()
@@ -112,22 +82,6 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
     val isBusy: Boolean get() = stream != 0 || ducked || pendingClip != null
     val isProximityPlaying: Boolean get() = playbackKind == PlaybackKind.PROXIMITY && isBusy
 
-    fun hasStyle(s: VoiceStyle) = pools(s).isNotEmpty()
-
-    fun counts(): Map<VoiceWarnings.Clip, Int> = pools(style).mapValues { it.value.ids.size }
-
-    /** True when the clip was taken: it is playing now, or the moment the pool finishes decoding it. */
-    fun play(clip: VoiceWarnings.Clip, slot: Int): Boolean {
-        val p = pools(style)[clip] ?: return false
-        if (slot !in p.ids.indices) return false
-        val kind = when (clip) {
-            VoiceWarnings.Clip.PRAISE -> PlaybackKind.COURTESY
-            VoiceWarnings.Clip.OFF -> PlaybackKind.SCREEN_OFF
-            else -> PlaybackKind.DISTANCE
-        }
-        return startClip(p.ids[slot], p.lenMs.getOrNull(slot) ?: 3000L, kind)
-    }
-
     /** The one place a clip is started, so a clip that is still decoding waits instead of vanishing. */
     private fun startClip(resId: Int, len: Long, kind: PlaybackKind): Boolean {
         if (released) return false
@@ -167,11 +121,8 @@ class WarningPlayer(private val ctx: Context, private val onDuck: (Boolean) -> U
             if (!interrupt) return false
             stop()
         }
-        val calm = pools(style)[VoiceWarnings.Clip.CALM] ?: return false
-        if (calm.ids.isEmpty()) return false
-        val slot = if (calm.ids.size > 1) calm.ids.indices.random() else 0
         val kind = if (preview) PlaybackKind.PREVIEW else PlaybackKind.PROXIMITY
-        return startClip(calm.ids[slot], calm.lenMs.getOrNull(slot) ?: 3000L, kind)
+        return startClip(proximityFallback, ProximityWarning.FALLBACK_LEN_MS, kind)
     }
 
     /** Stop only this proximity line when the child backs away, not a blind-camera warning. */

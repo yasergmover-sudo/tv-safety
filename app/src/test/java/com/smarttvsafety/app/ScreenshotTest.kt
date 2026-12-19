@@ -15,12 +15,12 @@ import java.io.File
 
 class ScreenshotTest {
     @get:Rule val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false),
+        deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2560, screenHeight = 1600, softButtons = false, layoutDirection = com.android.resources.LayoutDirection.RTL, locale = "ar"),
         theme = "android:Theme.Material.NoActionBar",
     )
 
     private fun ui(mode: Mode, state: UiState, panel: Boolean = false, menu: Boolean = false): View {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt()))
         }
@@ -31,10 +31,10 @@ class ScreenshotTest {
         return s.root
     }
     @Test fun safe() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, 58, true, null, 0.4f)))
-    @Test fun dim() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0.46f, false, 29, true, "طفل (87%)", 0.8f)))
-    @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 21, true, "طفل (91%)", 1f)))
+    @Test fun dim() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0.46f, false, 29, true, "طفل ٨٧٪", 0.8f)))
+    @Test fun off() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(1f, true, 21, true, "طفل ٩١٪", 1f)))
     @Test fun update() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())) }
         val s = ScreenUi(ctx, fakeVideo)
         s.setMode(Mode.ALL); s.render(UiState(0f, false, 85, true, null, 0.2f), animate = false)
@@ -42,7 +42,7 @@ class ScreenshotTest {
         paparazzi.snapshot(s.root)
     }
     @Test fun dangerScreenShowsAWarningTriangle() = paparazzi.snapshot(
-        ui(Mode.CHILD_ONLY, UiState(1f, true, 15, true, "طفل (91%)", 1f, danger = true))
+        ui(Mode.CHILD_ONLY, UiState(1f, true, 15, true, "طفل ٩١٪", 1f, danger = true))
     )
 
     @Test fun distanceControlInSettings() {
@@ -59,11 +59,16 @@ class ScreenshotTest {
         paparazzi.snapshot(layoutScrolled(s, "voice-heading"))
     }
 
-    @Test fun settings() = paparazzi.snapshot(ui(Mode.ALL, UiState(0f, false, null, false, null, 0f), panel = true))
-    @Test fun menu() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0f, false, 58, true, "طفل (87%)", 0.4f), menu = true))
+    @Test fun settings() {
+        val s = plainUi()
+        s.onSettingsToggle()
+        s.selectSettingsPage("protection")
+        paparazzi.snapshot(s.root)
+    }
+    @Test fun menu() = paparazzi.snapshot(ui(Mode.CHILD_ONLY, UiState(0f, false, 58, true, "طفل ٨٧٪", 0.4f), menu = true))
 
     @Test fun updateCheckInSettings() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -78,7 +83,7 @@ class ScreenshotTest {
     }
 
     @Test fun manualCheckRowInvokesCallbackAndRendersAllStatesWithoutVibration() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val s = ScreenUi(ctx, View(ctx))
         s.onSettingsToggle()
         val row = s.root.findViewWithTag<View>("update-check-button")
@@ -97,24 +102,18 @@ class ScreenshotTest {
     }
 
     @Test fun proximityAlertSettings() {
-        val ctx = paparazzi.context
-        val fakeVideo = View(ctx).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF3B82F6.toInt(), 0xFF9333EA.toInt(), 0xFFF97316.toInt())
-            )
-        }
-        val s = ScreenUi(ctx, fakeVideo)
-        s.setMode(Mode.ALL)
+        val s = plainUi()
         s.setProximityAlertSettings(ProximityAlertSettings())
         s.setAppSoundSettings(AppSoundSettings())
-        s.render(UiState(), animate = false)
         s.onSettingsToggle()
-        paparazzi.snapshot(s.root)
+        // The alert block on its own; the distance section below has its own render.
+        s.hideSettingsFrom("distance-heading")
+        paparazzi.snapshot(layoutScrolled(s, "alert-heading"))
+        assertEquals("protection", s.settingsPageShown())
     }
 
     @Test fun proximityAlertEnabledNotice() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -131,7 +130,7 @@ class ScreenshotTest {
     }
 
     @Test fun dangerScreen() {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -150,12 +149,16 @@ class ScreenshotTest {
     private fun layoutScrolled(s: ScreenUi, tag: String): View {
         val root = s.root
         val dm = paparazzi.context.resources.displayMetrics
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, dm.widthPixels, dm.heightPixels)
-        s.scrollSettingsTo(tag)
+        // The first pass selects the page that owns the tag; a page that was hidden has no measured
+        // positions yet, so lay out again before scrolling to the real offset inside it.
+        repeat(2) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.EXACTLY),
+            )
+            root.layout(0, 0, dm.widthPixels, dm.heightPixels)
+            s.scrollSettingsTo(tag)
+        }
         return root
     }
 
@@ -169,7 +172,7 @@ class ScreenshotTest {
     }
 
     private fun plainUi(): ScreenUi {
-        val ctx = paparazzi.context
+        val ctx = paparazzi.context.withRtlSupport()
         val fakeVideo = View(ctx).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -184,10 +187,10 @@ class ScreenshotTest {
 
     @Test fun whatsNewShowsTheCurrentReleaseAndItsRepairNotes() {
         val release = changelogRelease()
-        assertEquals("0.4.25", release.versionName)
-        assertEquals(31, release.versionCode)
-        assertTrue(release.changed.any { it.contains("عناصر التحكم") })
-        assertTrue(release.fixed.any { it.contains("استعادة حالة التشغيل") })
+        assertEquals("0.4.26", release.versionName)
+        assertEquals(32, release.versionCode)
+        assertTrue(release.changed.any { it.contains("زر القائمة") })
+        assertTrue(release.fixed.any { it.contains("HTTPS") })
         val s = plainUi()
         s.showWhatsNew(release)
         assertTrue(s.whatsNewShown())
